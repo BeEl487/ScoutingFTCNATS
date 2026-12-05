@@ -8,7 +8,7 @@ max_balls_held: 3
 goals:                                                 # field coords + height of the opening
   red:  {x: 132, y: 132, height_in: 38, radius_px_per_ppi: 9}
   blue: {x: 12,  y: 132, height_in: 38, radius_px_per_ppi: 9}
-points: {ball_auto: 2, ball_teleop: 1}
+points: {ball_auto: 1, ball_teleop: 1, full_hive: 20}   # user 2026-12-06: 1 pt per ball, completed hive +20 (score-bar "n /7" = completed hives). Verify + garden rules in the manual.
 detection:
   conf_robot: 0.35
   conf_ball: 0.15
@@ -19,3 +19,4 @@ events:
   robot_stop_speed_in_s: 8    # robot considered stopped / aiming below this
   volley_gap_s: 1.5           # shots closer than this by one robot form a volley
   occlusion_cancel_s: 1.5     # intake cancelled if the ball reappears slowly near the robot within this
+our_team: 11143   # user's team: Picks tab ranks partners that complement it (main goal is data on other teams)

@@ -8,6 +8,16 @@ _Last updated: 2026-12-05_
 Output: `data/matches/Q01/review/review.mp4` + `summary.md`. Detection quality is still poor (bootstrap CV detector); latest re-run with Q01 field corners not yet reviewed.
 Q03 runs were stopped (superseded by Q01).
 
+
+## Overnight plan (2026-12-06, user asleep; hourly check-ins do the work)
+Facts from the user: our team **11143**; 1 point per ball, a completed hive = +20 (score-bar "n /7" = completed hives, NOT balls); there is also a **garden** element (read the game manual: ftc-resources.firstinspires.org/ftc/game/manual). Main goal: data on OTHER teams.
+1. Batch: fix failures (Q07: KeyError 'red' in score-bar reading, top layout), then re-run all with --force once code is final.
+2. Plausibility: makes vs score-bar steps (balls = score delta - 20 x hive completions - other points) and official finals; flag bad values in a Data quality column.
+3. Tracking: score vs mouse-follow labels (data/labels/follow, 8 passes), iterate params, keep improvements.
+4. Ball counting: calibrate with 1 pt/ball + 20/hive; read garden rules from the manual.
+5. Strategy: defense/offense time, cycle times, consistency, auto-route compatibility, Picks tab (complement 11143).
+6. Screenshots per match in data/scouting/screenshots/<match>/, workbook tidy (tabs only via tools/excel_merge_tabs.ps1).
+
 ## Done (base code, all unit-tested on fixtures only)
 GPU pass (`pipeline/run_match.py`), tracking + whole-match identity, events, metrics, advanced metrics (periods/defense/park),
 review video + summary, Streamlit app, auto-labelling + label tool + dataset builder, batch runner, reports/team pages/pick helper,
