@@ -1,0 +1,12 @@
+# BioBuzz field zones. PLACEHOLDER polygons in field inches (origin near-left, x right, y away from camera)
+# until the game manual arrives. Each polygon is a list of [x, y] vertices.
+# `park` lists, per alliance, the zone names that count as the endgame park / base zone.
+zones:
+  red_base:    [[108, 0],  [144, 0],  [144, 36], [108, 36]]
+  blue_base:   [[0, 0],    [36, 0],   [36, 36],  [0, 36]]
+  red_goal:    [[108, 108], [144, 108], [144, 144], [108, 144]]
+  blue_goal:   [[0, 108],  [36, 108], [36, 144], [0, 144]]
+  center:      [[48, 48],  [96, 48],  [96, 96],  [48, 96]]
+park:
+  red: [red_base]
+  blue: [blue_base]
