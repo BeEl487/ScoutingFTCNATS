@@ -45,7 +45,7 @@ def detect_events(tables, identity, positions, game_cfg, fps):
     vgap = ec.get("volley_gap_s", 1.5)
     occ = ec.get("occlusion_cancel_s", 1.5)
     goals = game_cfg.get("goals", {})
-    pts_unit = game_cfg.get("points", {}).get("ball_teleop", 1)
+    pts_unit = (game_cfg.get("points", {}).get("cell") or {}).get("teleop", 2)
 
     idt = identity[(~identity.dropped) & (identity.team >= 0)].set_index("tracklet")
     r = rd[(rd.tracklet >= 0) & rd.tracklet.isin(idt.index)].copy()

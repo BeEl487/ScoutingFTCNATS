@@ -354,7 +354,7 @@ def point_value(game_cfg_path="configs/biobuzz.yaml"):
     if "PLACEHOLDER" in txt.upper():
         return None
     import yaml
-    return (yaml.safe_load(txt).get("points") or {}).get("ball_teleop")
+    return ((yaml.safe_load(txt).get("points") or {}).get("cell") or {}).get("teleop")
 
 
 def score_crosscheck(scores, shots, tr, alliance, fps, sess=None, hives=(), lag_s=2.0):
@@ -368,13 +368,24 @@ def score_crosscheck(scores, shots, tr, alliance, fps, sess=None, hives=(), lag_
     by = {f: s for f, s in tr.groupby("frame")}
     claimed, steps, new = set(), [], []
     for al in ("red", "blue"):
+        if al not in scores or scores[al].notna().sum() == 0:   # score bar not readable (wrong layout boxes): skip
+            continue
         key = al + "_hive" if al + "_hive" in scores and scores[al + "_hive"].notna().sum() > len(scores) / 2 else al
         s = scores[["frame", key]].dropna()
         prev = None
         for f, v in zip(s.frame, s[key]):
             if prev is not None and v > prev:
                 d = int(v - prev)
-                n_balls = d if key.endswith("_hive") else (max(1, round(d / pv)) if pv else 1)
+                # Manual (BIOBUZZ 10.5.5): the live score moves only for HIVE TIPs (+20), LEAVE (+3), PARK (+5);
+                # pollen-in-cell points (2 each) are only added when everything is at rest. The hive digit counts TIPs.
+                # A TIP means a ball has just gone in, so each TIP must have >= 1 make by that alliance just before it.
+                n_balls = d if key.endswith("_hive") else d // 20
+                if n_balls <= 0:   # leave/park/foul points: not shot evidence
+                    steps.append(dict(frame=int(f), alliance=al, signal=key, score_from=int(prev), score_to=int(v), delta=d,
+                                      balls=0, detected_makes=0, inferred_added=0,
+                                      how={3: "leave", 6: "leave x2", 5: "park", 10: "park x2/leave+..."}.get(d, "other")))
+                    prev = v
+                    continue
                 win = shots[shots.team.isin(teams_of[al]) & shots.made & (shots.f_end >= f - lag_s * fps) &
                             (shots.f_end <= f + 0.5 * fps) & ~shots.index.isin(claimed)]
                 matched = list(win.index[:n_balls]); claimed.update(matched)

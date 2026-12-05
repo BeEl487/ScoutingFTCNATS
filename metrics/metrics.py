@@ -16,7 +16,7 @@ def _med(x):
 
 def compute_metrics(positions, events, game_cfg, fps, frames=None, teams=None):
     """teams: optional dict team->alliance so teams with no data still get a row."""
-    unit = game_cfg.get("points", {}).get("ball_teleop", 1)
+    unit = (game_cfg.get("points", {}).get("cell") or {}).get("teleop", 2)
     pos = positions if positions is not None and len(positions) else pd.DataFrame(columns=["team", "alliance"])
     ev = events if events is not None and len(events) else pd.DataFrame(columns=["team", "alliance", "type"])
     alliances = {}

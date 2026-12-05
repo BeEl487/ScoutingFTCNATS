@@ -1,14 +1,23 @@
-# BioBuzz game model. PLACEHOLDER VALUES until the game manual arrives (see docs/STATUS.md).
+# BioBuzz game model. Scoring from the Competition Manual 10.5.5 (read 2026-12-06); geometry fields still rough.
 # Field coords in inches; origin = near-left corner from the broadcast camera, y away from camera.
 name: BioBuzz
 field: {width_in: 144, height_in: 144}
-match: {auto_s: 30, transition_s: 0, teleop_s: 120}   # total clock 150 s
+match: {auto_s: 30, transition_s: 8, teleop_s: 120}   # manual 10.4; flower ownership unlocks at 1:00 left
 classes: [robot_red, robot_blue, ball]                 # YOLO class order
 max_balls_held: 3
 goals:                                                 # field coords + height of the opening
   red:  {x: 132, y: 132, height_in: 38, radius_px_per_ppi: 9}
   blue: {x: 12,  y: 132, height_in: 38, radius_px_per_ppi: 9}
-points: {ball_auto: 1, ball_teleop: 1, full_hive: 20}   # user 2026-12-06: 1 pt per ball, completed hive +20 (score-bar "n /7" = completed hives). Verify + garden rules in the manual.
+points:   # manual Table 10-2 (AUTO / TELEOP). The live score bar only shows TIP/LEAVE/PARK; cell points come at rest.
+  leave: {auto: 3}
+  park: {auto: 5, teleop: 5}           # at least partly in the LOADING ZONE
+  hive_tip: {auto: 20, teleop: 20}     # hive flips; score-bar "n /4", "n /7" = TIPs toward Pollinator RP
+  cell: {teleop: 2}                    # pollen/nectar remaining in a hive CELL at rest
+  flower_bottom_nectar: {teleop: 5}
+  flower: {teleop: 2}                  # in an owned FLOWER
+  garden: {teleop: 1}                  # alliance-specific GARDEN
+  foul: {minor: 5, major: 20}          # added to the opponent
+rp: {win: 3, tie: 1, swarm_leave_park_pts: 16, pollinator1_tips: 4, pollinator2_tips: 7}   # Table 10-3 (regional/other)
 detection:
   conf_robot: 0.35
   conf_ball: 0.15

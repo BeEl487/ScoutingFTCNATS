@@ -67,6 +67,9 @@ def prepare(mid, write=True):
     cam = camera(mid)
     bc = yaml.safe_load(open(CFG[cam]))
     bc["mask_band"] = MASK[r["layout"]]
+    if r["layout"] == "top":   # score-bar boxes measured on Q08 (tools/dbg/top_overlay.jpg)
+        bc["overlay"] = {"clock": [865, 95, 195, 160], "red_score": [680, 140, 150, 110], "blue_score": [1110, 140, 130, 110],
+                         "red_hive": [240, 148, 60, 55], "blue_hive": [1605, 148, 60, 55]}
     CFGDIR.mkdir(parents=True, exist_ok=True)
     cfg = CFGDIR / f"{mid}.yaml"
     if write:
