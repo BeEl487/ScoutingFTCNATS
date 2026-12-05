@@ -17,6 +17,18 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:10: metrics: advanced per-team stats (periods, defense, park, zones, heading, idle, accel, possession)
+- **What:** Added `metrics/advanced.py` (`compute_advanced(out_dir, game_cfg, zones_cfg=None)` -> `advanced_metrics.parquet/csv`, one row per team), `configs/biobuzz_zones.yaml` (PLACEHOLDER zone polygons + per-alliance park zones), `tests/test_advanced.py`. Periods (auto/teleop/endgame, optional transition) come from the overlay clock; `match.endgame_s` defaults to 30 if absent from `configs/biobuzz.yaml` (not edited). Counts/time/distance/speed/idle/possession/near-opponent/opp-half/contacts are split per period; thresholds overridable via `game_cfg["advanced"]`.
+- **Why:** User wants extra scouting stats beyond `metrics.parquet`.
+- **Result / test:** `pytest tests/test_advanced.py` passes (3 tests, tiny synthetic fixture). Not run on real footage.
+- **Next:** Replace placeholder zones when the manual arrives; tune contact thresholds on real data; wire into `pipeline/analyze.py` (not done, existing modules untouched).
+
+## 2026-12-06 00:30: track: event-wide appearance gallery and cross-match consistency checks
+- **What:** New `track/gallery.py` (build/update/save/load `data/gallery.npz`: team -> up to N prototypes from non-dropped tracklets with method manual/ocr and conf>=0.8; median-centroid outlier rejection; cosine k-means reduction; `for_identity()` adapter; `reanalyze_all()` re-runs `analyze(..., gallery=...)` for every match and returns an identity-change table). New `track/consistency.py` (`schedule_check`: scheduled-vs-seen teams per match; `match_checks`: low-confidence and non-separable same-alliance appearance flags; `run_checks`). New `tests/test_gallery.py`.
+- **Why:** Use whole-event appearance to anchor identity in matches where plate OCR is weak, and catch misidentifications across matches.
+- **Result / test:** 3 tiny synthetic-fixture tests pass (`.venv/Scripts/python -m pytest tests/test_gallery.py`). Not run on real data.
+- **Next:** `resolve_identity` only accepts one vector per team, so `for_identity()` passes the normalised mean of prototypes; multi-prototype matching needs an identity.py change. Appearance-only labels are excluded from the gallery to avoid self-reinforcement.
+
 ## 2026-12-06 00:30: review: Streamlit review UI
 - **What:** review_ui/app.py (match picker, review.mp4, frame slider with robot/ball boxes, editable events -> corrections.json, tracklet->team tags -> manual_tags.json, re-run analyze button, metrics table); tests/test_app.py. Installed streamlit into .venv.
 - **Why:** let the user review and correct pipeline output.
