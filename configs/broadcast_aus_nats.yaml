@@ -1,0 +1,11 @@
+# Australia Nationals 2026 livestream (fixed wide camera, 1920x1080).
+# Field corner image points are a FIRST ESTIMATE read off a Q8 frame; refine with `pipeline.cli calibrate`.
+calibration:
+  field_points: [[0,0],[144,0],[144,144],[0,144]]
+  image_points: [[440,1078],[1690,885],[1332,592],[610,597]]
+  reference_frame: null
+overlay:                      # [x,y,w,h]
+  clock: [865,95,195,150]
+  red_score: [650,150,200,95]
+  blue_score: [1075,150,195,95]
+robot_ground_frac: 0.85
