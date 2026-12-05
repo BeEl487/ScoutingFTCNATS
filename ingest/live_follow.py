@@ -152,7 +152,7 @@ class Recorder(threading.Thread):
             attempt += 1
             t_start = time.time()
             try:
-                y = self.ytdlp + ["-q", "--no-warnings", "-f", "best[height<=1080]/best", "-o", "-", self.url]
+                y = self.ytdlp + ["-q", "--no-warnings", "-f", "bv*[height<=1080]/best[height<=1080]/best", "-o", "-", self.url]
                 if self.cookies:
                     y[len(self.ytdlp):len(self.ytdlp)] = ["--cookies", self.cookies]
                 f = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-c", "copy", "-f", "segment",
