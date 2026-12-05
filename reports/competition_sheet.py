@@ -426,6 +426,70 @@ def _overview_sheet(wb, sd, th, rows, summ, sess, shots, names):
         if c.value:
             c.hyperlink = str(Path(c.value).resolve()); c.value = "zone.png"; c.font = Font(color="0563C1", underline="single")
     _colour(ws, th)
+    return out
+
+
+TOP = "Top teams"
+TOP_N = 12
+# (header, key, number format); headers that appear in configs/thresholds.yaml are colour coded
+TOP_COLS = [
+    ("Rank", "rank", "0"), ("Team", "team", "0"), ("Team name", "name", "@"), ("Avg RP", "rp", "0.00"),
+    ("OPR", "opr", "0.0"), ("DPR (pts)", "dpr", "0.0"), ("Accuracy", "acc", "0%"), ("Avg shots", "avg_shots", "0.0"),
+    ("Makes / match", "avg_makes", "0.0"), ("Avg total shooting time (s)", "shoot_total", "0.00"), ("Cycle (s)", "cycle_s", "0.0"),
+    ("Avg auto shots", "avg_auto_shots", "0.0"), ("Zone area", "zone_area", "0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
+    ("Data OK", "data_ok", "0%"), ("Matches scouted", "matches", "0"),
+]
+
+
+def top_teams_rows(rank_df, ov_rows, rating=None, profile=None, names=None, n=TOP_N):
+    """Pure: the top-n teams of the official rankings joined with our per-team stats (None where we have none)."""
+    stat = {str(r["team"]).strip(): r for r in ov_rows}
+    rat = {} if rating is None or not len(rating) else {str(r.team): r for r in rating.itertuples()}
+    prof = {} if profile is None or not len(profile) else {str(r.team): r for r in profile.itertuples()}
+    out = []
+    for r in rank_df.sort_values("rank").head(n).itertuples():
+        t = str(r.team).strip()
+        st, ra, pr = stat.get(t, {}), rat.get(t), prof.get(t)
+        g = lambda o, k: _num(getattr(o, k, None)) if o is not None else None
+        out.append(dict(rank=int(r.rank), team=int(t) if t.isdigit() else t, name=(names or {}).get(t),
+                        rp=_num(r.avg_rp), opr=g(ra, "opr"), dpr=g(ra, "dpr"), acc=st.get("acc"), avg_shots=st.get("avg_shots"),
+                        avg_makes=st.get("avg_makes"), shoot_total=st.get("shoot_total"), cycle_s=g(pr, "cycle_s"),
+                        avg_auto_shots=st.get("avg_auto_shots"), zone_area=st.get("zone_area"), avg_tips=st.get("avg_tips"),
+                        data_ok=st.get("data_ok"), matches=st.get("matches", 0)))
+    return out
+
+
+def _top_sheet(wb, sd, th, ov_rows, names):
+    sd = Path(sd)
+    rp = sd / "cmp_rankings.csv"
+    if not rp.exists():
+        return None
+    rank_df = pd.read_csv(rp)
+    if not len(rank_df):
+        return None
+    rd = lambda n: pd.read_csv(sd / n) if (sd / n).exists() else pd.DataFrame()
+    rows = top_teams_rows(rank_df, ov_rows, rd("team_rating.csv"), rd("all_team_profile.csv"), names)
+    if TOP in wb.sheetnames:
+        del wb[TOP]
+    ws = wb.create_sheet(TOP, 0)
+    ws.append([h for h, _, _ in TOP_COLS])
+    for r in rows:
+        ws.append([r.get(k) for _, k, _ in TOP_COLS])
+    for j, (h, _, f) in enumerate(TOP_COLS, 1):
+        ws.cell(1, j).font = HEAD_FONT
+        ws.column_dimensions[get_column_letter(j)].width = 26 if h == "Team name" else max(9, min(16, len(h) + 2))
+        for (c,) in ws.iter_rows(min_row=2, min_col=j, max_col=j):
+            c.number_format = f
+    ws.row_dimensions[1].height = 45
+    from openpyxl.styles import Alignment
+    for c in ws[1]:
+        c.alignment = Alignment(wrap_text=True, vertical="center")
+    ws.freeze_panes = "D2"
+    _colour(ws, th)
+    ws.append([])
+    ws.append([f"Top {len(rows)} of the official rankings, refreshed {pd.Timestamp.now():%Y-%m-%d %H:%M}. Rank/RP from FTC Events; "
+               "OPR/DPR from official scores; shot stats from video (blank = not scouted yet). Colours: configs/thresholds.yaml."])
+    return ws
 
 
 def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
@@ -490,8 +554,12 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
     _link_screens(ws_l, sd)
     _colour(ws_l, th)
-    _overview_sheet(wb, sd, th, rows, summ_all, sess, shots, names)
+    ov_rows = _overview_sheet(wb, sd, th, rows, summ_all, sess, shots, names)
     _picks_sheet(wb, sd, th)
+    try:
+        _top_sheet(wb, sd, th, ov_rows or [], names)
+    except Exception as e:
+        print('top teams failed:', repr(e))
     _key_sheet(wb, th)
 
     if fresh and "Sheet" in wb.sheetnames and len(wb.sheetnames) > 2:

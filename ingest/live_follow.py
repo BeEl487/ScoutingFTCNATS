@@ -17,7 +17,7 @@ Pieces
   cutter     concat the covering segments, cut with padding (5 s / 10 s), read "Qualification N" label,
              write videos/matches/<id>.mp4 + data/matches/<id>/match_meta.json (gaps are logged in meta + log).
   analysis   python -m pipeline.overnight --only <id> (one at a time, in a worker thread), then
-             tools/notify.py with auto_paths.png and a short review clip.
+             tools/notify.py (text only) and refreshes the Excel workbooks (reports.live_excel_update).
 Gaps: seconds without video are logged to live_follow.log and stored in meta ("live.gaps"). A gap inside the
 match window is still cut (the clip is shorter) and flagged in the notification.
 """
@@ -515,11 +515,8 @@ class Follower:
                 if ok:
                     rec["analysed"] = True
                     log(f"analysis OK {mid} in {mins:.1f} min")
-                    self._notify(f"Live: {mid} analysed in {mins:.0f} min{gap_note}. Auto paths attached.",
-                                 run_dir / "export" / "auto_paths.png")
-                    prev = self._review_clip(mid, rec["clip"])
-                    if prev:
-                        self._notify(f"Live: {mid} review clip (first 45 s of the match)", prev)
+                    self._notify(f"Live: {mid} analysed in {mins:.0f} min{gap_note}.")
+                    self._excel_update()
                 else:
                     log(f"analysis FAILED {mid} rc={rc}")
                     self._notify(f"Live: {mid} was cut but the analysis FAILED (rc={rc}). Clip: {rec['clip']}")
@@ -529,20 +526,16 @@ class Follower:
                 self.busy = False
                 self.save()
 
-    def _review_clip(self, mid, clip):
-        for p in sorted(Path(f"data/matches/{mid}_full").glob("**/*review*.mp4")):
-            return p
-        try:   # no annotated render exists: a small raw preview of the start of the match
-            mp = self.meta_dir / mid / "match_meta.json"
-            s0 = json.loads(mp.read_text()).get("match_start_in_clip_s", 5.0)
-            out = Path(f"data/matches/{mid}_full") / "live_preview.mp4"
-            subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-ss", str(s0), "-i", clip,
-                            "-t", "45", "-vf", "scale=960:-2", "-c:v", "libx264", "-crf", "26", "-an", str(out)],
-                           check=True, capture_output=True)
-            return out
-        except Exception as e:  # noqa: BLE001
-            log(f"review clip failed: {e!r}")
-            return None
+    def _excel_update(self):
+        """Refresh the stats workbook + merge into the user's real one (text-only notify). Never raises."""
+        if self.a.no_excel or self.a.no_analyze:
+            return
+        try:
+            from reports import live_excel_update as LEU
+            r = LEU.update(merge_real=True, notify=not self.a.no_notify)
+            log(f"excel update: {r.get('status')} through {r.get('last_match')}")
+        except BaseException as e:  # noqa: BLE001
+            log(f"excel update error: {e!r}")
 
 
 def main(argv=None):
@@ -561,6 +554,7 @@ def main(argv=None):
     ap.add_argument("--state", help="state file (default <live-dir>/state.json)")
     ap.add_argument("--no-analyze", action="store_true", help="only record and cut")
     ap.add_argument("--no-notify", action="store_true")
+    ap.add_argument("--no-excel", action="store_true", help="do not refresh the Excel workbooks after each analysis")
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument("--speed", type=float, default=1.0, help="--file: playback speed multiplier")
     ap.add_argument("--start", type=float, default=0.0, help="--file: start second")
