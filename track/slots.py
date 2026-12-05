@@ -20,6 +20,7 @@ MAX_W, MAX_H, MIN_W = 300, 260, 50       # px at 1920x1080: drop blobs bigger th
 GATE = 140                               # px: max jump between prediction and detection
 COAST_S = 4.0                            # seconds a slot may coast before it is shown as lost
 OCR_EVERY = int(__import__("os").environ.get("SCOUT_OCR_EVERY", 6))   # frames (pipeline.overnight may lower it)
+NEAR_WALL_PX = float(__import__("os").environ.get("SCOUT_NEAR_WALL_PX", 40))   # floor-outline slack below y=700 px
 
 
 class Slot:
@@ -82,7 +83,7 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
         if floor_px:   # hand-marked floor outline (calib.field_mask): trust it exactly
             poly = np.float32(floor_px).reshape(-1, 1, 2)
             # near the camera a robot hides the wall line, so its ground point sits just below the drawn edge
-            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-40 if y > 700 else -5) for x, y in zip(rd.cx, rd.gy)]]
+            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-NEAR_WALL_PX if y > 700 else -5) for x, y in zip(rd.cx, rd.gy)]]
         else:
             poly = np.float32(field_px).reshape(-1, 1, 2)
             rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-80 if y > 700 else -20) for x, y in zip(rd.cx, rd.gy)]]

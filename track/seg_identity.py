@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-P = dict(w_app=0.0, app_iters=2, close_px=120, close_min_s=0.3, gap_break_s=1.5, w_plate=1.0, plate_cap=8.0, w_col=1.0, w_keep=4.0,
-         w_prox=3.0, prox_px=150.0)
+P = dict(plate_norm=0, w_app=0.0, app_iters=2, close_px=160, close_min_s=0.3, gap_break_s=3.0, w_plate=1.0,
+         plate_cap=2.0, w_col=1.0, w_keep=4.0, w_prox=3.0, prox_px=150.0)   # tuned 2026-12-06 04:40 vs mouse labels: 63.4%
 
 
 def segments(tr, fps, p=P):
@@ -77,9 +77,13 @@ def identify(tr, reads, alliance, fps, p=P, app=None):
     if reads is not None and len(reads):
         key = dict(zip(zip(tr.slot, tr.frame), tr.seg))
         rr = reads.assign(seg=[key.get((s, f), -1) for s, f in zip(reads.slot, reads.frame)])
+        tot = rr[rr.seg >= 0].groupby("seg").conf.sum()
         for (sg, t), c in rr[rr.seg >= 0].groupby(["seg", "team"]).conf.sum().items():
             if t in teams:
-                score[si[sg], teams.index(t)] += p["w_plate"] * min(c, p["plate_cap"])
+                if p.get("plate_norm", 0):   # vote share x evidence: a few wrong reads can't outvote many right ones
+                    score[si[sg], teams.index(t)] += p["w_plate"] * (c / tot[sg]) * min(tot[sg], p["plate_cap"])
+                else:
+                    score[si[sg], teams.index(t)] += p["w_plate"] * min(c, p["plate_cap"])
     if "al" in tr:
         cv = tr[tr.al.notna()].groupby(["seg", "al"]).alc.sum().unstack(fill_value=0.0)
         for sg, r in cv.iterrows():

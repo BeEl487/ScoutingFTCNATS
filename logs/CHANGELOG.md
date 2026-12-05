@@ -13,6 +13,13 @@ Entry format:
 - **Next:** anything left for the next agent
 ```
 
+## 2026-12-06 04:15: tracking: identity regression traced to plate-vote weighting; retuned; full re-run
+- **What:** track/seg_identity.py: optional vote-share plate scoring (plate_norm, off), new tuned defaults (plate_cap 2, close_px 160, gap_break_s 3). track/slots.py: SCOUT_NEAR_WALL_PX env (default 40). tools/rerun_labelled.sh: re-track the 4 labelled matches + score. ingest/results_screen.py --scan: whole-VOD scan (found Q01, Q07, Q12, Q14 results).
+- **Why:** fuzzy plates gave 3-5x more reads (~87% right) but identity dropped 64% -> 47%: with many reads, the ~13% wrong ones hit the per-team cap too. Near-wall slack was not the cause (46.4% with 5 px).
+- **Result / test:** tools.tune_identity on the 8 mouse passes: 45.9% -> 63.4% with the new defaults. Detector alliance colour is wrong for blue robots (~95% called red; detect/bootstrap.py), not fixed yet (needs re-detection).
+- **Outputs (not in git):** data/labels/eval_wall5.csv, data/scouting/official_results.csv (24 matches)
+
+
 ## 2026-12-06 01:30: overnight: scoring from the manual, time-segmented identity, quality/RP/Picks, screenshots
 - **What:** configs/biobuzz.yaml points + RP rules from the BIOBUZZ manual (TIP 20, cell 2, leave 3, park 5; RP win 3/tie 1, Swarm >= 16, Pollinator 4/7 TIPs). events/shots.py: score-bar steps are TIPs (each implies a make), +3/+5 are leave/park, not balls; skip cross-check when the bar is unreadable. pipeline/overnight.py: top-layout score-bar boxes. track/seg_identity.py (new): identity per time segment of each slot (plates + alliance colour + continuity), replaces one-team-per-slot. track/slots.py: fuzzy plate matching (match_plate: unique substrings, edit distance <= 2 with margin), better OCR crop, plate reads/appearance/raw tracks saved, near-wall floor tolerance -40 px below y=700. reports/match_export.py: every team has a position every frame (gaps interpolated = estimated), plausible_path (median smooth, max 110 in/s, inside walls; raw kept as fx_raw/fy_raw). reports/match_quality.py (new): all_rp.csv + all_quality.csv (grade A/B/C + issues). reports/strategy.py (new): defense time, cycle time, shooting spot, auto start, est points, Picks ranking for our_team 11143. reports/competition_sheet.py: Makes (in)/Misses (out)/Guessed makes/Avg RP/TIPs/Data OK columns, Picks tab, grade colours, Key notes. reports/screenshots.py (new). tools/eval_tracking.py, tools/tune_identity.py, tools/app_offline.py, tools/ocr_probe.py (new). pipeline: --reuse-dets.
 - **Why:** user asked overnight for accurate, plausible data, RP, ball accuracy, strategy/picks, screenshots; mouse-follow labels showed tracking IDs were wrong most of the time.

@@ -45,8 +45,8 @@ def main():
     base = dict(seg_identity.P)
     df = evaluate(base, data, labs)
     print("default", summary(df)); print(df[["pass_", "id_acc", "within80"]].to_string(index=False))
-    grid = dict(w_app=[0.0, 2.0, 4.0, 8.0, 16.0], app_iters=[1, 2, 4], close_px=[80, 120, 160], gap_break_s=[1.0, 1.5, 3.0],
-                w_col=[1.0, 2.0, 4.0], w_keep=[2.0, 4.0, 8.0], w_prox=[0.0, 3.0, 6.0])
+    grid = dict(plate_norm=[0, 1], w_col=[0.0, 0.5, 1.0], plate_cap=[2.0, 4.0, 8.0, 16.0], w_keep=[2.0, 4.0, 8.0, 12.0],
+                w_prox=[0.0, 3.0, 6.0], close_px=[80, 120, 160], gap_break_s=[1.0, 1.5, 3.0])
     best = (np.average(df.id_acc, weights=df.frames), base)
     for rnd in range(2):   # coordinate descent
         for k, vals in grid.items():
