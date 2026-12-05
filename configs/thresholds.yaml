@@ -56,3 +56,13 @@ Avg shots / match:              {dir: high, green: 12,   yellow: 6}
 Avg shoot time / match (s):     {dir: high, green: 25,   yellow: 10}
 Avg shoot time / session (s):   {dir: low,  green: 3.0,  yellow: 6.0}
 Avg auto makes:                 {dir: high, green: 2,    yellow: 0.7}
+# Rundown / OPR-DPR tabs (reports.match_rundown). DPR = points a team takes off the opposing alliance's score (positive = good).
+# Labels: strong defence >= green, weak defence < yellow, else average. Alliance = sum of its two teams.
+DPR (pts):                      {dir: high, green: 2.0,  yellow: -1.0}
+Alliance DPR (pts):             {dir: high, green: 3.0,  yellow: -2.0}
+Red DPR (pts):                  {dir: high, green: 3.0,  yellow: -2.0}
+Blue DPR (pts):                 {dir: high, green: 3.0,  yellow: -2.0}
+OPR:                            {dir: high, green: 80,   yellow: 50}
+Red OPR sum:                    {dir: high, green: 160,  yellow: 100}
+Blue OPR sum:                   {dir: high, green: 160,  yellow: 100}
+Win prob:                       {dir: high, green: 0.75, yellow: 0.6}

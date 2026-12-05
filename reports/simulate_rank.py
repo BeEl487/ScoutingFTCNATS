@@ -10,6 +10,9 @@ scores), prior variance tau^2 * n_ref / n_prior_alliances (more prior matches = 
 alliance scores; sims draw team strength from the full posterior covariance. Falls back to a random schedule and
 official_results.csv if the fetched files are missing.
 
+DEFENCE TEST (reports.rating, leave-one-match-out CV on the played quals): adding an opposing-DPR term (score = own OPR sum
+- opposing DPR sum) did NOT beat the prior-shrunk OPR-sum model (CV MAE 25.5 vs 25.4), so the simulation keeps OPR only.
+
 OLD ASSUMPTIONS (still apply where noted):
 - Matches with no official result are unplayed. 63 qual matches, 42 teams -> 6 matches each; every team's
   remaining count = 6 - played. Remaining matches are a RANDOM schedule (no repeated partners where possible).

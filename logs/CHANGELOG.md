@@ -5,6 +5,11 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: OPR/DPR ratings, defence CV test, match rundown tab
+- New `reports/rating.py` (joint ridge: alliance score = own OPR sum - opposing DPR sum, OPR shrunk toward prior-event line; leave-one-match-out CV on the 26 played quals), `reports/match_rundown.py` (`python -m reports.match_rundown [--xlsx X]` -> data/scouting/match_rundown.csv, team_rating.csv, tabs 'Rundown' and 'OPR-DPR'; Excel forbids '/' in tab names), `tests/test_match_rundown.py`, new keys in configs/thresholds.yaml.
+- Result (CV MAE of alliance score): plain OPR 29.8, prior-shrunk OPR 25.4, OPR+DPR best 25.5. Defence adds nothing at this sample size; video defence seconds (all_strategy) correlate r~0.14 with DPR and do not improve CV (25.7 -> 25.8), so not blended. reports/simulate_rank.py keeps OPR only (docstring note); 3000-sim top 10 re-run.
+- DPR spread is only ~1.8 pts sd, so defence labels are indicative only. Played-match predictions in the Rundown are out-of-fold.
+
 ## 2026-12-06 ingest: ftc-events fetcher + real schedule/prior-event priors in the rank simulation
 - New `python -m ingest.ftc_events_fetch` (+ `tests/test_ftc_events_fetch.py`): scrapes the public ftc-events pages (browser UA, cached HTML in data/scouting/ftc_events/, 0.6 s between requests; AUCMP pages re-fetched every run, prior-event pages only when missing / `--refresh-prior`). Writes data/scouting/schedule_qual.csv (all 63 quals, played flag, scores), our_schedule.csv (team 11143, 6 matches), cmp_rankings.csv, prior_events.csv / prior_rankings.csv (11 AU qualifiers, CMP teams only) and prior_team_stats.csv (per-event ridge OPR via reports.strategy.opr, match-weighted; match-weighted avg RP). AUCMP verified as the event (Q01 35755+11147 vs 11148+29550, 59-139).
 - reports/simulate_rank.py: uses the real remaining schedule (37 matches, per-team counts match 6 - plays) and the real rankings page as the current standing; strength = Bayesian ridge with prior-event OPR (rescaled by a fitted line, prior variance shrinks with number of prior alliances). Falls back to the old random schedule if files are missing. reports/match_preview.py: `played` also taken from schedule_qual.csv.
