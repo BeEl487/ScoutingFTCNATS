@@ -13,12 +13,22 @@ from ingest.video import VideoReader
 
 
 def median_background(video, n=60, start=None, duration=None):
-    # keep only ~n evenly spaced frames in memory (never the whole clip)
+    # let ffmpeg pick ~n evenly spaced frames (fast seek), never decode/pipe the whole clip
+    import subprocess
     from ingest.video import probe
     info = probe(video)
-    total = int((duration or info.get("duration", 0) or 0) * info["fps"]) or info.get("nb_frames", 0) or 3000
-    stride = max(1, total // n)
-    frames = [img for i, _, img in VideoReader(video, start=start, duration=duration) if i % stride == 0][:n]
+    w, h = info["width"], info["height"]
+    dur = float(duration or subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+        capture_output=True, text=True).stdout.strip() or 60)
+    t0 = float(start or 0)
+    frames = []
+    for k in range(n):
+        t = t0 + (k + 0.5) * dur / n
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+        if len(raw) == w * h * 3:
+            frames.append(np.frombuffer(raw, np.uint8).reshape(h, w, 3))
     stack = torch.from_numpy(np.stack(frames)).cuda()
     bg = stack.median(dim=0).values.cpu().numpy()
     del stack

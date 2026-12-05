@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:45: detect: bootstrap speed fix, first real-footage run (Q03), WSL Claude
+- **What:** `detect/bootstrap.py` background now samples 60 frames with ffmpeg seeks instead of decoding/piping the whole clip (7+ min -> 47 s; earlier version also held every frame in RAM, ~37 GB, which lagged the PC). Added `configs/broadcast_aus_nats_bottom.yaml` (score bar at bottom, e.g. Q03; the stream has two layouts). Started `pipeline.run_bootstrap` on `videos/matches/preview_Q03_rough.mp4` (Q3: red 19450+11506 vs blue 23636+18359), above-normal priority. Stopped the stale Q8 run and the synthetic YOLO training (PC lag). Installed Claude Code 2.1.337 in WSL Ubuntu-22.04 with `bypassPermissions` default (`~/.claude/settings.json` in WSL); WSL can't use the Windows `.venv`.
+- **Why:** User picked Q03 as the single test match; they'll watch the detection overlay before we run every match.
+- **Result / test:** Background step verified (47 s). Main pass still running at time of entry; results not reviewed yet.
+- **Outputs (not in git):** `data/matches/Q03/` (`review/review.mp4`, `run.log`, `run.err`).
+- **Next:** Check Q03 review video; fine-tune field corners (calibrate) and bootstrap thresholds; detect who is carrying pollen; full-match scan; overlay video for user; only then batch all matches. Known perf issue: raw bgr24 pipe from ffmpeg limits decode to ~15-20 fps.
+
 ## 2026-12-06 00:10: metrics: advanced per-team stats (periods, defense, park, zones, heading, idle, accel, possession)
 - **What:** Added `metrics/advanced.py` (`compute_advanced(out_dir, game_cfg, zones_cfg=None)` -> `advanced_metrics.parquet/csv`, one row per team), `configs/biobuzz_zones.yaml` (PLACEHOLDER zone polygons + per-alliance park zones), `tests/test_advanced.py`. Periods (auto/teleop/endgame, optional transition) come from the overlay clock; `match.endgame_s` defaults to 30 if absent from `configs/biobuzz.yaml` (not edited). Counts/time/distance/speed/idle/possession/near-opponent/opp-half/contacts are split per period; thresholds overridable via `game_cfg["advanced"]`.
 - **Why:** User wants extra scouting stats beyond `metrics.parquet`.
