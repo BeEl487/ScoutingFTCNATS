@@ -20,6 +20,9 @@ Avg burst (s):                  {dir: low,  green: 1.0,  yellow: 2.5}
 Avg total shooting time (s):    {dir: low,  green: 3.0,  yellow: 6.0}
 Balls / session:                {dir: high, green: 3,    yellow: 2}
 NO_MOVEMENT matches:            {dir: low,  green: 0,    yellow: 0}
+Zone area:                      {dir: low,  green: 2500, yellow: 5000}   # sq in, tight zone = consistent
+Zone centroid distance:         {dir: low,  green: 100,  yellow: 130}    # in, to the goal
+Zone max distance:              {dir: low,  green: 130,  yellow: 160}
 # Match log columns (per match)
 shots:                          {dir: high, green: 12,   yellow: 6}
 makes:                          {dir: high, green: 8,    yellow: 3}

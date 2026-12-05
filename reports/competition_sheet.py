@@ -355,6 +355,8 @@ OV_COLS = [
     ("Calibrated makes / match", "cal_makes", "0.0"), ("Avg auto shots", "avg_auto_shots", "0.0"),
     ("Avg auto makes", "avg_auto_makes", "0.0"), ("Auto route", "auto_route", "@"), ("Auto end zone", "auto_end", "@"),
     ("Auto variety", "auto_variety", "@"), ("Avg alliance score", "avg_score", "0"), ("Avg RP", "avg_rp", "0.0"),
+    ("Zone area", "zone_area", "0"), ("Zone centroid distance", "zone_cdist", "0"), ("Zone max distance", "zone_maxdist", "0"),
+    ("Zone image", "zone_png", "@"),
     ("Data OK", "data_ok", "0%"),
 ]
 
@@ -384,6 +386,11 @@ def _auto_summary(sd):
 
 def _overview_sheet(wb, sd, th, rows, summ, sess, shots, names):
     autos = _auto_summary(sd)
+    try:   # per-team shooting zone (reports.zones); PNGs go to <scouting dir>/zones/
+        from reports import zones as Z
+        zs = Z.build(shots, sd / "zones")
+    except Exception as e:
+        print("zones failed:", repr(e)); zs = {}
     out = []
     for r in rows:
         r = dict(r); t = str(r["team"]); n = max(r.get("matches") or 1, 1)
@@ -396,6 +403,10 @@ def _overview_sheet(wb, sd, th, rows, summ, sess, shots, names):
         if len(shots) and "period" in shots:
             a = shots[(shots.team.astype(str) == t) & (shots.period == "auto")]
             r["avg_auto_makes"] = int(a.made.astype(str).str.lower().eq("true").sum()) / n
+        zi = zs.get(t.strip(), {}); z = zi.get("zone")
+        if z:
+            r["zone_area"], r["zone_cdist"], r["zone_maxdist"] = z["area"], z["centroid_dist"], z["max_dist"]
+        r["zone_png"] = zi.get("png")
         a2 = autos.get(t, {})
         r["auto_route"], r["auto_end"], r["auto_variety"] = a2.get("route"), a2.get("end"), a2.get("variety")
         out.append(r)
@@ -407,6 +418,11 @@ def _overview_sheet(wb, sd, th, rows, summ, sess, shots, names):
     ws.column_dimensions["B"].width = 26
     for L in ("P", "Q", "R"):
         ws.column_dimensions[L].width = 30
+    zc = h.index("Zone image") + 1   # images would be dropped on re-save (see module note): link the PNG instead
+    for row in ws.iter_rows(min_row=2, min_col=zc, max_col=zc):
+        c = row[0]
+        if c.value:
+            c.hyperlink = str(Path(c.value).resolve()); c.value = "zone.png"; c.font = Font(color="0563C1", underline="single")
     _colour(ws, th)
 
 

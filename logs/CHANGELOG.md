@@ -5,6 +5,12 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 12:00: reports: per-team shooting zone (reports/zones.py)
+- **What:** new `reports/zones.py` (+ `tests/test_zones.py`): makes from all_shots.csv per team, blue mirrored (x -> 144-x) onto red's side, farthest 10% from the median trimmed, convex hull = zone. Stats: area (sq in), centroid, mean/max distance to goal (132,132), centroid distance, n. PNG per team (mirrored zone + raw red/blue panel) in data/scouting/zones/<team>.png, zones.csv via `python -m reports.zones`. Overview tab gets Zone area / Zone centroid distance / Zone max distance (colour-coded, thresholds in configs/thresholds.yaml, first guesses) and a "Zone image" hyperlink per team (images are not embedded because openpyxl drops them on re-save).
+- **Why:** show where each team scores from, across all matches.
+- **Result / test:** 2 unit tests pass; real data: 41 teams, 40 with a zone (needs >= 5 makes). Distances look large (~120-160 in) because most shooter positions have low y while the configured goal is at y=132; check goal/axis orientation before trusting thresholds.
+- **Next:** verify goal position against footage; tune thresholds.
+
 ## 2026-12-06 07:35: ingest: live-stream follower (ingest/live_follow.py)
 - **What:** new `ingest/live_follow.py` + `tests/test_live_follow.py`. yt-dlp|ffmpeg records 60 s segments into videos/live/ (retry with backoff, stall watchdog, never raises, gaps logged), clock OCR per segment (reuses ingest.split_vod), match detection via cluster_matches, cut to videos/matches/<id>.mp4 + data/matches/<id>/match_meta.json (+ matches.csv upsert), then `pipeline.overnight --only <id>` in a worker thread and tools/notify.py (auto_paths.png + 45 s preview). State in videos/live/state.json (each match processed once).
 - **Why:** follow the real livestream and scout matches as they finish.
