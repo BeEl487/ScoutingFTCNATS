@@ -5,6 +5,9 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: Team name column in Picks and Match log
+- reports/competition_sheet.py: `Team name` next to Team in Picks and Match log (Competition and Overview already had it). Autos tab still shows number only (images sit in fixed columns).
+
 ## 2026-12-06 12:00: reports: per-team shooting zone (reports/zones.py)
 - **What:** new `reports/zones.py` (+ `tests/test_zones.py`): makes from all_shots.csv per team, blue mirrored (x -> 144-x) onto red's side, farthest 10% from the median trimmed, convex hull = zone. Stats: area (sq in), centroid, mean/max distance to goal (132,132), centroid distance, n. PNG per team (mirrored zone + raw red/blue panel) in data/scouting/zones/<team>.png, zones.csv via `python -m reports.zones`. Overview tab gets Zone area / Zone centroid distance / Zone max distance (colour-coded, thresholds in configs/thresholds.yaml, first guesses) and a "Zone image" hyperlink per team (images are not embedded because openpyxl drops them on re-save).
 - **Why:** show where each team scores from, across all matches.

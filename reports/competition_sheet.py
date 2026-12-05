@@ -239,7 +239,7 @@ def _colour(ws, th):
 
 
 PICKS_NOTE = ""
-PICK_COLS = [("Team", "team", "0"), ("Pick score", "pick_score", "0.0"), ("Role", "role", "@"), ("Matches", "matches", "0"),
+PICK_COLS = [("Team", "team", "0"), ("Team name", "name", "@"), ("Pick score", "pick_score", "0.0"), ("Role", "role", "@"), ("Matches", "matches", "0"),
              ("npOPR", "npopr", "0.0"), ("OPR", "opr", "0.0"), ("Est points / match (video)", "est_points", "0.0"), ("Points spread (sd)", "est_points_sd", "0.0"),
              ("Makes / match", "makes", "0.0"), ("Defense (s)", "defense_s", "0.0"), ("Cycle (s)", "cycle_s", "0.0"),
              ("Auto start vs us", "auto_clash", "@"), ("Shooting spot vs us", "shoot_overlap", "@"),
@@ -256,6 +256,8 @@ def _picks_sheet(wb, sd, th):
     if not len(pr):
         return
     pr = pr.reset_index().rename(columns={"index": "team"})
+    _nm = _team_names(sd)
+    pr["name"] = [_nm.get(str(t).strip()) for t in pr["team"]]
     pr["auto_xy"] = [f"{x:.0f}, {y:.0f}" if x == x and y == y else "" for x, y in zip(pr.auto_start_x_in, pr.auto_start_y_in)]
     pr["shoot_xy"] = [f"{x:.0f}, {y:.0f}" if x == x and y == y else "" for x, y in zip(pr.shoot_x_in, pr.shoot_y_in)]
     for c in ("auto_clash", "shoot_overlap", "data_ok"):
@@ -470,8 +472,12 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
                                                      "balls_left_in_cells": "alliance_balls_left", "rp": "alliance_rp"}),
                           how="left", on=["match", "alliance"])
     log_cols = list(summ.columns) if len(summ) else ["match", "team"]
-    log_h = ["Match", "Team"] + [c for c in log_cols if c not in ("match", "team")]
-    src = ["match", "team"] + [c for c in log_cols if c not in ("match", "team")]
+    if len(summ):
+        summ["team_name"] = [names.get(str(t).strip()) for t in summ.team]
+        log_cols = list(summ.columns)
+    rest = [c for c in log_cols if c not in ("match", "team", "team_name")]
+    log_h = ["Match", "Team", "Team name"] + rest
+    src = ["match", "team", "team_name"] + rest
     manual, keep = _read_manual(wb[LOG] if LOG in wb.sheetnames else None, set(log_h), ["Match", "Team"])
     manual += [h for h in LOG_MANUAL if h not in manual]
     if len(summ):
@@ -480,7 +486,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
         keys = [(str(m).strip(), _team_key(t)) for m, t in zip(s.match, s.team)]
     else:
         data, keys = [], []
-    fm = ["@", "0"] + ["General"] * (len(log_h) - 2)
+    fm = ["@", "0", "@"] + ["General"] * (len(log_h) - 3)
     ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
     _link_screens(ws_l, sd)
     _colour(ws_l, th)
