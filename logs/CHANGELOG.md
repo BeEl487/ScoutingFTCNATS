@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 02:25: track: 4-slot robot tracker with coasting + plate-OCR team IDs
+- **What:** `track/slots.py` (post-pass on an existing run dir): drops oversized/hive boxes (`hive_boxes` in `configs/broadcast_aus_nats_q01_live.yaml`), Kalman slot per robot that coasts (estimated position + growing circle) when hidden, easyocr plate reads every 6 frames voted per slot, one-to-one team assignment, quick 1280x720 review video.
+- **Why:** User: robots lost when close together / near people, IDs jumping, big objects boxed, hives boxed as robots.
+- **Result / test:** Q01 live window 52 s total. Seen 77-87% per robot. Problems: slots still swap (29550 read on 3 slots), lowered hive still boxed, 11148 never read on a plate.
+- **Outputs (not in git):** `data/matches/Q01_live/review/slots_tg.mp4` (sent to Telegram).
+- **Next:** per-segment identity (split slot when plate votes change), hive region that follows the hive moving down, ball-into-hive events credited to the last robot that held/launched the ball.
+
 ## 2026-12-06 02:10: review/detect: Q01 live-segment test, renderer frame-offset fix
 - **What:** Found the Q01 camera feed is FROZEN for clip 0-101 s (score bar keeps updating); from ~102 s (clock 1:02) a live camera from another angle. Added `configs/broadcast_aus_nats_q01_live.yaml` (corners read off 140 s). `pipeline/quick_preview.py`: background now built only from the analysed window. `review_ui/render.py`: tables use window-relative frame numbers/times, renderer used clip-absolute ones, so no boxes were drawn for any run with `--start` > 0; fixed. Tried YOLO-World zero-shot "robot": useless on this footage (1 box at 5% in 3 frames).
 - **Why:** User asked for a Q01 run + annotated video; wants 1-2 min test runs on ~1 min of action.
