@@ -29,13 +29,14 @@ COMP, LOG = "Competition", "Match log"
 COMP_COLS = [
     ("Team", "team", "0"), ("Matches", "matches", "0"),
     ("Total shots", "shots", "0"), ("Avg shots", "avg_shots", "0.0"),
-    ("Makes", "makes", "0"), ("Misses", "misses", "0"), ("Accuracy", "acc", "0%"),
+    ("Makes (in)", "makes", "0"), ("Misses (out)", "misses", "0"), ("Accuracy", "acc", "0%"),
+    ("Guessed makes", "inferred", "0"), ("Avg RP (est)", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
     ("Avg auto shots", "avg_auto_shots", "0.0"),
     ("Avg auto dist (in)", "avg_auto_dist", "0"), ("Avg teleop dist (in)", "avg_teleop_dist", "0"),
     ("Avg still before shot (s)", "avg_still", "0.00"),
     ("Avg spin-up (s)", "spinup", "0.00"), ("Avg burst (s)", "burst", "0.00"),
     ("Avg total shooting time (s)", "shoot_total", "0.00"), ("Balls / session", "balls_per_session", "0.0"),
-    ("NO_MOVEMENT matches", "no_move", "0"), ("Last match", "last_match", "@"),
+    ("NO_MOVEMENT matches", "no_move", "0"), ("Data OK", "data_ok", "0%"), ("Last match", "last_match", "@"),
 ]
 COMP_MANUAL = ["Notes", "Pick rank", "Manual adjust"]
 LOG_MANUAL = ["Verified?", "Comment"]
@@ -84,7 +85,7 @@ def _truthy(s):
     return s.astype(str).str.lower().isin(["true", "1", "yes"])
 
 
-def competition_rows(summ, shots, sess):
+def competition_rows(summ, shots, sess, rp=None, qual=None):
     rows = []
     if summ.empty:
         return rows
@@ -98,6 +99,16 @@ def competition_rows(summ, shots, sess):
                  avg_teleop_dist=d.dist_teleop_in.mean(),
                  no_move=int(_truthy(d.NO_MOVEMENT).sum()) if "NO_MOVEMENT" in d else 0,
                  last_match=max(d.match.astype(str), key=_match_key))
+        if len(shots) and "inferred" in shots:
+            r["inferred"] = int((shots[shots.team.astype(str) == str(team)].inferred.astype(str).str.lower() == "true").sum())
+        if rp is not None and len(rp) and "rp_total_est" in rp:
+            al = dict(zip(d.match, d.alliance)) if "alliance" in d else {}
+            m = rp[[(mm, aa) in al.items() for mm, aa in zip(rp.match, rp.alliance)]]
+            r["avg_rp"] = m.rp_total_est.mean() if len(m) else None
+            r["avg_tips"] = m.tips.mean() if len(m) else None
+        if qual is not None and len(qual):
+            q = qual[qual.team.astype(str) == str(team)]
+            r["data_ok"] = q.grade.isin(["A", "B"]).mean() if len(q) else None
         st = shots[shots.team == team].still_s.dropna() if len(shots) and "still_s" in shots else pd.Series(dtype=float)
         r["avg_still"] = st.mean() if len(st) else (d.still_med_s.mean() if "still_med_s" in d else None)
         se = sess[sess.team == team] if len(sess) and "team" in sess else pd.DataFrame()
@@ -184,6 +195,10 @@ def _colour(ws, th):
         if not t or ws.max_row < 2:
             continue
         L = get_column_letter(j); rng = f"{L}2:{L}{ws.max_row}"
+        if t["dir"] == "grade":   # A/B/C text
+            for v, fill in (("A", GREEN), ("B", YELLOW), ("C", RED)):
+                ws.conditional_formatting.add(rng, FormulaRule(formula=[f'{L}2="{v}"'], fill=fill))
+            continue
         if t["dir"] == "flag":
             ws.conditional_formatting.add(rng, FormulaRule(formula=[f'OR({L}2=TRUE,{L}2="True",{L}2="TRUE")'], fill=RED))
             ws.conditional_formatting.add(rng, FormulaRule(formula=[f'OR({L}2=FALSE,{L}2="False",{L}2="FALSE")'], fill=GREEN))
@@ -201,6 +216,62 @@ def _colour(ws, th):
             ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThan", formula=[str(y)], fill=RED))
 
 
+PICKS_NOTE = ""
+PICK_COLS = [("Team", "team", "0"), ("Pick score", "pick_score", "0.0"), ("Role", "role", "@"), ("Matches", "matches", "0"),
+             ("Est points / match", "est_points", "0.0"), ("Points spread (sd)", "est_points_sd", "0.0"),
+             ("Makes / match", "makes", "0.0"), ("Defense (s)", "defense_s", "0.0"), ("Cycle (s)", "cycle_s", "0.0"),
+             ("Auto start vs us", "auto_clash", "@"), ("Shooting spot vs us", "shoot_overlap", "@"),
+             ("Auto start x,y (in)", "auto_xy", "@"), ("Shoot from x,y (in)", "shoot_xy", "@"), ("Data OK ", "data_ok", "0%")]
+
+
+def _picks_sheet(wb, sd, th):
+    """Picks: partners ranked for our team (configs/biobuzz.yaml our_team). Manual columns are kept."""
+    try:
+        from reports.strategy import build as sbuild, _our_team
+        _, pr = sbuild(str(sd))
+    except Exception as e:
+        print("strategy failed:", repr(e)); return
+    if not len(pr):
+        return
+    pr = pr.reset_index().rename(columns={"index": "team"})
+    pr["auto_xy"] = [f"{x:.0f}, {y:.0f}" if x == x and y == y else "" for x, y in zip(pr.auto_start_x_in, pr.auto_start_y_in)]
+    pr["shoot_xy"] = [f"{x:.0f}, {y:.0f}" if x == x and y == y else "" for x, y in zip(pr.shoot_x_in, pr.shoot_y_in)]
+    for c in ("auto_clash", "shoot_overlap", "data_ok"):
+        if c not in pr:
+            pr[c] = None
+    h = [a for a, _, _ in PICK_COLS]
+    ws_old = wb["Picks"] if "Picks" in wb.sheetnames else None
+    manual, keep = _read_manual(ws_old, set(h), ["Team"])
+    manual += [m for m in ("Our notes", "Do not pick?") if m not in manual]
+    rows = [[_num(r.get(k)) for _, k, _ in PICK_COLS] for r in pr.to_dict("records")]
+    ws = _write_sheet(wb, "Picks", h, [f for _, _, f in PICK_COLS], rows, [(_team_key(r[0]),) for r in rows], manual, keep,
+                      ["Team"], 1)
+    global PICKS_NOTE
+    PICKS_NOTE = (f"Picks: partners for {_our_team()}, ranked. Pick score = est points/match + 10 x consistency - 8 if same "
+                  "auto start as us - 5 if same shooting spot + 5 if they defend. Auto starts are alliance-relative (blue "
+                  "mirrored). Est points = 2 per make + share of alliance TIP points + 3 for leaving in auto. All from video: "
+                  "check Data OK and the Match log before trusting a number.")
+    _colour_rows_from(ws, th, header_row=1)
+
+
+def _colour_rows_from(ws, th, header_row):
+    from openpyxl.formatting.rule import CellIsRule, FormulaRule
+    for j, c in enumerate(ws[header_row], 1):
+        t = th.get(c.value)
+        if not t:
+            continue
+        L = get_column_letter(j); a = header_row + 1; rng = f"{L}{a}:{L}{ws.max_row}"
+        if t["dir"] == "text":
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'{L}{a}="{t["good"]}"'], fill=GREEN))
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'{L}{a}="{t["bad"]}"'], fill=RED))
+            continue
+        ws.conditional_formatting.add(rng, FormulaRule(formula=[f'ISBLANK({L}{a})'], stopIfTrue=True))
+        op_g, op_r = ("greaterThanOrEqual", "lessThan") if t["dir"] == "high" else ("lessThanOrEqual", "greaterThan")
+        ws.conditional_formatting.add(rng, CellIsRule(operator=op_g, formula=[str(t["green"])], fill=GREEN, stopIfTrue=True))
+        ws.conditional_formatting.add(rng, CellIsRule(operator=op_g, formula=[str(t["yellow"])], fill=YELLOW, stopIfTrue=True))
+        ws.conditional_formatting.add(rng, CellIsRule(operator=op_r, formula=[str(t["yellow"])], fill=RED))
+
+
 def _key_sheet(wb, th):
     if "Key" in wb.sheetnames:
         del wb["Key"]
@@ -209,13 +280,28 @@ def _key_sheet(wb, th):
     for c in ws[1]:
         c.font = HEAD_FONT
     for k, t in th.items():
+        if t["dir"] == "text":
+            ws.append([k, t["good"], t["good"], "", t["bad"]])
+            ws.cell(ws.max_row, 3).fill = GREEN; ws.cell(ws.max_row, 5).fill = RED
+            continue
+        if t["dir"] == "grade":
+            ws.append([k, "A", "A (all checks pass)", "B (one issue)", "C (several / identity weak)"])
+            ws.cell(ws.max_row, 3).fill = GREEN; ws.cell(ws.max_row, 4).fill = YELLOW; ws.cell(ws.max_row, 5).fill = RED
+            continue
         if t["dir"] == "flag":
             ws.append([k, "False", "False", "", "True (robot never moved)"]); continue
         hi = t["dir"] == "high"
         ws.append([k, "higher" if hi else "lower", (">= " if hi else "<= ") + str(t["green"]),
                    (">= " if hi else "<= ") + str(t["yellow"]), ("< " if hi else "> ") + str(t["yellow"])])
         ws.cell(ws.max_row, 3).fill = GREEN; ws.cell(ws.max_row, 4).fill = YELLOW; ws.cell(ws.max_row, 5).fill = RED
-    ws.append([]); ws.append(["Thresholds live in configs/thresholds.yaml. Raw data: data/scouting/*.csv and data/matches/<match>_full/export/. This workbook is only a view."])
+    ws.append([])
+    if PICKS_NOTE:
+        ws.append([PICKS_NOTE])
+    ws.append(["Data grade: A = all plausibility checks pass, B = one issue, C = several issues or weak identity. "
+               "Guessed makes = balls that vanished behind a hive (not seen falling back out) or implied by a hive TIP."])
+    ws.append(["RP (est) is read from the broadcast score bar: TIPs (+20) give Pollinator RP (4 and 7 TIPs), +3/+5 jumps are "
+               "LEAVE/PARK (Swarm RP >= 16), win/tie uses the bar score, which excludes pollen-in-cell points (added at rest)."])
+    ws.append(["Thresholds live in configs/thresholds.yaml. Raw data: data/scouting/*.csv and data/matches/<match>_full/export/. This workbook is only a view."])
     ws.column_dimensions["A"].width = 30
     for L in "BCDE":
         ws.column_dimensions[L].width = 16
@@ -227,6 +313,11 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     summ = _read_csv(sd / "all_robot_summary.csv")
     shots = _read_csv(sd / "all_shots.csv")
     sess = _read_csv(sd / "all_shooting_sessions.csv")
+    try:   # RP from the score bar + plausibility grades (reports.match_quality)
+        from reports.match_quality import build
+        rp, qual = build(scouting_dir=str(sd))
+    except Exception as e:
+        print("match_quality failed:", repr(e)); rp, qual = pd.DataFrame(), pd.DataFrame()
 
     if xlsx_path.exists():
         wb = load_workbook(xlsx_path, keep_vba=xlsx_path.suffix.lower() == ".xlsm")
@@ -238,13 +329,22 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     comp_h = [h for h, _, _ in COMP_COLS]
     manual, keep = _read_manual(wb[COMP] if COMP in wb.sheetnames else None, set(comp_h), ["Team"])
     manual += [h for h in COMP_MANUAL if h not in manual]
-    rows = competition_rows(summ, shots, sess)
+    rows = competition_rows(summ, shots, sess, rp, qual)
     th = _thresholds()
     ws_c = _write_sheet(wb, COMP, comp_h, [f for _, _, f in COMP_COLS], [[r.get(k) for _, k, _ in COMP_COLS] for r in rows],
                         [(_team_key(r["team"]),) for r in rows], manual, keep, ["Team"], 0)
     _colour(ws_c, th)
 
-    # Match log
+    # Match log (+ data grade/issues and the alliance's score-bar RP)
+    if len(summ) and len(qual):
+        summ = summ.merge(qual[["match", "team", "grade", "issues"]].astype({"team": str}).rename(
+            columns={"grade": "data_grade", "issues": "data_issues"}), how="left",
+            left_on=["match", summ.team.astype(str)], right_on=["match", "team"], suffixes=("", "_q"))
+        summ = summ.drop(columns=[c for c in summ.columns if c.endswith("_q") or c == "key_1"])
+    if len(summ) and len(rp) and "rp_total_est" in rp:
+        summ = summ.merge(rp[["match", "alliance", "bar_score", "tips", "rp_total_est"]].rename(
+            columns={"bar_score": "alliance_bar_score", "tips": "alliance_tips", "rp_total_est": "alliance_rp_est"}),
+            how="left", on=["match", "alliance"])
     log_cols = list(summ.columns) if len(summ) else ["match", "team"]
     log_h = ["Match", "Team"] + [c for c in log_cols if c not in ("match", "team")]
     src = ["match", "team"] + [c for c in log_cols if c not in ("match", "team")]
@@ -259,6 +359,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     fm = ["@", "0"] + ["General"] * (len(log_h) - 2)
     ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
     _colour(ws_l, th)
+    _picks_sheet(wb, sd, th)
     _key_sheet(wb, th)
 
     if fresh and "Sheet" in wb.sheetnames and len(wb.sheetnames) > 2:

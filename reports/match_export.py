@@ -25,22 +25,57 @@ def period(mt):
     return np.select([mt < 0, mt < AUTO_S, mt < TRANS_S, mt <= MATCH_S], ["pre", "auto", "transition", "teleop"], "post")
 
 
+MAX_SPEED_IN_S = 110.0   # no FTC drivetrain is faster: bigger moves are tracking/identity jumps
+WALL_IN = 7.0            # robot centre can't be closer than ~half a robot to the wall
+
+
+def plausible_path(fx, fy, fps, max_speed=MAX_SPEED_IN_S, accept_after_s=1.0):
+    """Median-smooth, reject points needing an impossible speed (interpolate over them), clamp inside the walls.
+    If the 'impossible' position persists > accept_after_s it is accepted (the robot really is there:
+    the earlier stretch was the wrong robot). Returns (x, y, rejected_mask, n_jumps_accepted)."""
+    x = pd.Series(fx).rolling(7, center=True, min_periods=1).median().to_numpy()
+    y = pd.Series(fy).rolling(7, center=True, min_periods=1).median().to_numpy()
+    n = len(x); bad = np.zeros(n, bool); jumps = 0
+    if n == 0:
+        return x, y, bad, 0
+    lx, ly, lk, pend = x[0], y[0], 0, None
+    for k in range(1, n):
+        if np.hypot(x[k] - lx, y[k] - ly) <= max_speed * (k - lk) / fps + 4.0:
+            lx, ly, lk, pend = x[k], y[k], k, None
+        else:
+            bad[k] = True
+            if pend is None or np.hypot(x[k] - x[pend], y[k] - y[pend]) > max_speed * (k - pend) / fps + 4.0:
+                pend = k
+            elif (k - pend) / fps >= accept_after_s:   # consistently somewhere else: take it
+                bad[pend:k + 1] = False; lx, ly, lk, pend = x[k], y[k], k, None; jumps += 1
+    xs, ys = pd.Series(np.where(bad, np.nan, x)).interpolate(limit_direction="both"), pd.Series(np.where(bad, np.nan, y)).interpolate(limit_direction="both")
+    return (np.clip(xs.to_numpy(), WALL_IN, 144 - WALL_IN), np.clip(ys.to_numpy(), WALL_IN, 144 - WALL_IN), bad, jumps)
+
+
 def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, field_img, sess=None):
     run = Path(run); out = run / "export"; out.mkdir(exist_ok=True)
     g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
     t = tr.drop(columns=[c for c in ("box",) if c in tr]).copy()
     t["match"] = match_id
-    t["field_x_in"], t["field_y_in"] = np.clip(g[:, 0], 0, 144).round(1), np.clip(g[:, 1], 0, 144).round(1)
+    t["fx_raw"], t["fy_raw"] = g[:, 0].round(1), g[:, 1].round(1)
     t["clip_t"] = (start + t.frame / fps).round(3)
     t["match_t"] = (t.clip_t - match_start).round(3)
     t["period"] = period(t.match_t.to_numpy())
     t["alliance"] = t.team.map(alliance)
     t["state"] = np.where(t.seen, "seen", np.where(t.get("flow", False), "motion", "estimated"))
     t = t.sort_values(["team", "frame"])
+    if "team_conf" not in t:
+        t["team_conf"] = np.nan
+    t["field_x_in"] = t["field_y_in"] = np.nan; t["rejected"] = False
+    for team, idx in t.groupby("team").indices.items():
+        ix = t.index[idx]
+        px, py, bad, _ = plausible_path(t.loc[ix, "fx_raw"].to_numpy(), t.loc[ix, "fy_raw"].to_numpy(), fps)
+        t.loc[ix, "field_x_in"], t.loc[ix, "field_y_in"], t.loc[ix, "rejected"] = px.round(1), py.round(1), bad
+    t["state"] = np.where(t.rejected, "corrected", t.state)
     w = max(5, int(fps / 2))
     t["speed_in_s"] = (t.groupby("team")[["field_x_in", "field_y_in"]].diff(w).pow(2).sum(axis=1) ** .5 / (w / fps)).round(1)
     cols = ["match", "team", "alliance", "frame", "clip_t", "match_t", "period", "field_x_in", "field_y_in",
-            "speed_in_s", "state", "x", "y"]
+            "speed_in_s", "state", "x", "y", "fx_raw", "fy_raw", "team_conf"]
     t = t[cols].rename(columns={"x": "img_x", "y": "img_y"})
     t.to_csv(out / "robot_track.csv", index=False)
     auto = t[t.period == "auto"]; auto.to_csv(out / "auto_paths.csv", index=False)

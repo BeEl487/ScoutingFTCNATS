@@ -110,7 +110,7 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
                 if s.flow is None:
                     s.pts = None
         g = by.get(f)
-        dets = [] if g is None else list(zip(g.cx, g.gy, g[["x1", "y1", "x2", "y2"]].to_numpy()))
+        dets = [] if g is None else list(zip(g.cx, g.gy, g[["x1", "y1", "x2", "y2"]].to_numpy(), g.alliance, g.conf))
         # hives hang down over far-side robots: find them by colour and cut detection boxes at the hive's
         # bottom edge, so a robot under/behind a hive isn't merged into one giant "hive" blob
         if gray is not None and hive_roi is not None and f % 3 == 0:
@@ -118,14 +118,14 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
             cur_hives = [h for h in find_hives(img, hive_roi)]
         if dets and cur_hives:
             nd = []
-            for cx, gy, b in dets:
+            for cx, gy, b, dal, dcf in dets:
                 x1, y1, x2, y2 = b
                 for hx, hy, hw, hh, _ in cur_hives:
                     if x1 < hx + hw and x2 > hx and y1 < hy + hh:   # overlaps a hive
                         y1 = max(y1, hy + hh)
                 if y2 - y1 >= 25:
                     nb = np.array([x1, y1, x2, y2], float)
-                    nd.append(((x1 + x2) / 2, y2 - (y2 - y1) * 0.15, nb))
+                    nd.append(((x1 + x2) / 2, y2 - (y2 - y1) * 0.15, nb, dal, dcf))
             dets = nd
         used = set()
         if slots and dets:
@@ -136,7 +136,7 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
                 if C[i, j] < GATE * (1 + (f - sl.last) / fps):
                     if bw > MAX_W or bh > MAX_H:   # merged blob: keep position from flow, don't snap
                         used.add(j); continue
-                    sl.update(d[:2], d[2], f); used.add(j)
+                    sl.update(d[:2], d[2], f); used.add(j); sl.al, sl.alc = d[3], d[4]
                     if gray is not None and (f % 5 == 0 or getattr(sl, "pts", None) is None or len(sl.pts) < 10):
                         sl.pts = _seed(gray, d[2], fmh)
         for s in slots:
@@ -155,22 +155,39 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
             if bw > MAX_W or bh > MAX_H:
                 continue
             if len(slots) < 4:
-                sl = Slot(nid, d[:2], f); sl.box = d[2]; sl.area = bw * bh; nid += 1
+                sl = Slot(nid, d[:2], f); sl.box = d[2]; sl.area = bw * bh; nid += 1; sl.al, sl.alc = d[3], d[4]
                 sl.pts = _seed(gray, d[2], fmh) if gray is not None else None
                 slots.append(sl)
             else:  # re-acquire the slot that has been lost (no detection and no flow) longest
                 sl = min(slots, key=lambda s: s.last)
                 if (f - sl.last) / fps > 1.0 and not getattr(sl, "flowing", False):
                     sl.x[:2], sl.x[2:] = d[:2], 0; sl.P = np.eye(4) * 50; sl.update(d[:2], d[2], f)
+                    sl.al, sl.alc, sl.jump = d[3], d[4], f   # identity breaks here: a different robot may have been taken
                     sl.pts = _seed(gray, d[2], fmh) if gray is not None else None
         for s in slots:
+            nn = min([np.hypot(s.x[0] - o.x[0], s.x[1] - o.x[1]) for o in slots if o is not s] or [9999.0])
             rows.append(dict(frame=f, slot=s.id, x=s.x[0], y=s.x[1], seen=s.last == f, flow=bool(getattr(s, "flowing", False)),
+                             al=getattr(s, "al", None) if s.last == f else None, alc=float(getattr(s, "alc", 0) or 0) if s.last == f else 0.0,
+                             jump=getattr(s, "jump", -1) == f, nn_px=float(nn),
                              coast_s=(f - s.last) / fps, box=None if s.box is None else tuple(np.asarray(s.box, float))))
         prev = gray
     return pd.DataFrame(rows)
 
 
-def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, score_boxes=None, scores_out=None):
+def appearance(img, box):
+    """Colour fingerprint of a robot: HSV histogram (8 hue x 4 sat x 4 val) of the box's inner 70%, L1-normalised."""
+    x1, y1, x2, y2 = [int(v) for v in box]
+    w, h = x2 - x1, y2 - y1
+    c = img[max(0, y1 + int(h * .15)):max(0, y2 - int(h * .15)), max(0, x1 + int(w * .15)):max(0, x2 - int(w * .15))]
+    if c.size < 300:
+        return None
+    hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1, 2], None, [8, 4, 4], [0, 180, 0, 256, 0, 256]).ravel()
+    return (hist / max(hist.sum(), 1)).astype(np.float32)
+
+
+def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, score_boxes=None, scores_out=None, reads_out=None,
+                app_out=None):
     """score_boxes: {name: [x,y,w,h]} (red, blue scores; red_hive, blue_hive ball counts); if given, a dict
     of overlay reads {frame, name: int|None} is appended to scores_out every ~0.5 s."""
     from events.shots import yellow_balls, find_hives, read_score
@@ -195,6 +212,10 @@ def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, scor
         if f % OCR_EVERY or f not in by:
             continue
         for _, r in by[f].iterrows():
+            if app_out is not None:
+                ap_ = appearance(img, r.box)
+                if ap_ is not None:
+                    app_out.append((f, int(r.slot), ap_))
             x1, y1, x2, y2 = [int(v) for v in r.box]
             crop = img[max(0, y1 - 10):y2 + 10, max(0, x1 - 10):x2 + 10]
             if crop.size == 0:
@@ -206,6 +227,8 @@ def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, scor
                         if str(t) == txt or (len(txt) == 4 and str(t).endswith(txt)):
                             votes.setdefault(int(r.slot), {}).setdefault(t, 0)
                             votes[int(r.slot)][t] += conf
+                            if reads_out is not None:
+                                reads_out.append((f, int(r.slot), t, float(conf)))
     return votes, balls, hives_f
 
 
@@ -249,7 +272,7 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
         for _, b in bb.get(f, pd.DataFrame()).iterrows():
             cv2.circle(img, (int((b.x1 + b.x2) / 2), int((b.y1 + b.y2) / 2)), 9, (0, 255, 255), 2)
         for _, r in by.get(f, pd.DataFrame()).iterrows():
-            team, conf = team_of.get(int(r.slot), ("?", 0))
+            team, conf = r.team, getattr(r, "team_conf", 0)
             col = (60, 60, 255) if alliance.get(team) == "red" else (255, 150, 40)
             p = (int(r.x), int(r.y))
             trail.setdefault(r.slot, []).append(p); trail[r.slot] = trail[r.slot][-45:]
@@ -324,7 +347,7 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
                 cv2.rectangle(img, (hx, hy), (hx + hw, hy + hh), (255, 255, 255), 1)
         fm = base.copy()
         for _, r in by.get(f, pd.DataFrame()).iterrows():
-            team = team_of.get(int(r.slot), ("?", 0))[0]
+            team = r.team
             col = (60, 60, 255) if alliance.get(team) == "red" else (255, 150, 40)
             gx, gy = cv2.perspectiveTransform(np.array([[[r.x, r.y]]], np.float32), Hm)[0, 0]
             gx, gy = float(np.clip(gx, 6, 138)), float(np.clip(gy, 6, 138))
@@ -378,14 +401,23 @@ def main():
         score_boxes = {"red": ov["red_score"], "blue": ov["blue_score"],
                        "red_hive": ov.get("red_hive", OVERLAY_DEFAULTS["red_hive"]),
                        "blue_hive": ov.get("blue_hive", OVERLAY_DEFAULTS["blue_hive"])}
-    raw_scores = []
+    raw_scores, reads, apps = [], [], []
     votes, balls, hives_f = read_plates(a.video, a.start, n, tr, fps, teams, fmask, (hx0, hy0, hx1 - hx0, hy1 - hy0),
-                                        score_boxes, raw_scores)
+                                        score_boxes, raw_scores, reads, apps)
+    if apps:
+        np.save(run / "appearance.npy", np.stack([a_[2] for a_ in apps]))
+        pd.DataFrame([(a_[0], a_[1]) for a_ in apps], columns=["frame", "slot"]).to_parquet(run / "appearance_index.parquet")
+    pd.DataFrame(reads, columns=["frame", "slot", "team", "conf"]).to_parquet(run / "plate_reads.parquet")
+    tr.assign(box=tr.box.map(lambda b: None if b is None else list(b))).to_parquet(run / "slot_tracks_raw.parquet")
     hive_at = lambda f: hives_f.get(f - f % 3, [])
     team_of = assign(votes, sorted(tr.slot.unique()), teams)
     print("plate votes:", {s: {t: round(v, 1) for t, v in d.items()} for s, d in votes.items()})
     print("slot -> team:", team_of)
-    tr["team"] = tr.slot.map(lambda s: team_of.get(s, ("?", 0))[0])
+    from track.seg_identity import identify   # time-segmented identity (plates + alliance colour)
+    app = None
+    if apps:
+        app = (pd.DataFrame([(a_[0], a_[1]) for a_ in apps], columns=["frame", "slot"]), np.stack([a_[2] for a_ in apps]))
+    tr = identify(tr, pd.DataFrame(reads, columns=["frame", "slot", "team", "conf"]), alliance, fps, app=app)
     tr.drop(columns="box").to_parquet(run / "slot_tracks.parquet")
     cal = bc["calibration"]
     from calib.field_map import load_H   # uses calibration.H from calib.field_mask if the user marked the floor

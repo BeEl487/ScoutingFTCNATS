@@ -4,7 +4,11 @@
 Accuracy:                       {dir: high, green: 0.70, yellow: 0.45}
 Avg shots:                      {dir: high, green: 12,   yellow: 6}
 Total shots:                    {dir: high, green: 30,   yellow: 12}
-Makes:                          {dir: high, green: 20,   yellow: 8}
+Makes (in):                     {dir: high, green: 20,   yellow: 8}
+Misses (out):                   {dir: low,  green: 5,    yellow: 12}
+Avg RP (est):                   {dir: high, green: 4,    yellow: 2}
+Avg alliance TIPs:              {dir: high, green: 7,    yellow: 4}
+Data OK:                        {dir: high, green: 0.8,  yellow: 0.5}
 Avg auto shots:                 {dir: high, green: 3,    yellow: 1}
 Avg auto dist (in):             {dir: high, green: 60,   yellow: 24}
 Avg teleop dist (in):           {dir: high, green: 1500, yellow: 600}
@@ -24,3 +28,14 @@ spinup_avg_s:                   {dir: low,  green: 0.8,  yellow: 1.8}
 burst_avg_s:                    {dir: low,  green: 1.0,  yellow: 2.5}
 shoot_total_avg_s:              {dir: low,  green: 3.0,  yellow: 6.0}
 NO_MOVEMENT:                    {dir: flag}
+data_grade:                     {dir: grade}
+alliance_rp_est:                {dir: high, green: 4,    yellow: 2}
+alliance_tips:                  {dir: high, green: 7,    yellow: 4}
+# Picks tab
+Pick score:                     {dir: high, green: 90,   yellow: 60}
+Est points / match:             {dir: high, green: 90,   yellow: 55}
+Makes / match:                  {dir: high, green: 12,   yellow: 6}
+Cycle (s):                      {dir: low,  green: 10,   yellow: 18}
+"Data OK ":                     {dir: high, green: 0.8,  yellow: 0.5}
+Auto start vs us:               {dir: text, good: ok, bad: same start as us}
+Shooting spot vs us:            {dir: text, good: different spot, bad: same shooting spot}
