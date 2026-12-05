@@ -26,7 +26,7 @@ def main():
     game, bc = load_yaml(a.game), load_yaml(a.broadcast)
     meta = json.load(open(a.meta))
     t0 = time.time()
-    bg = median_background(a.video, n=40)
+    bg = median_background(a.video, n=40, start=a.start, duration=a.duration)
     boot = BootstrapDetector(bg, bc["calibration"]["image_points"], mask_band=tuple(bc.get("mask_band", (0, 260))))
     det_mod.Detector = lambda *args, **kw: boot
     from pipeline.run_match import run_match

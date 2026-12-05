@@ -146,11 +146,17 @@ def render_review(video, out_dir, game_cfg, broadcast_cfg=None, start=None, dura
     trail_ball: dict[int, list] = {}
     trail_rob: dict[int, list] = {}
     n = 0
+    fi0 = None
     for fi, t, img in _reader(video):
         if start is not None and t < start:
             continue
         if duration is not None and t > (start or 0) + duration:
             break
+        # run_match numbers frames from the start of the analysed window, not the clip
+        if fi0 is None:
+            fi0 = fi if start else 0
+        fi = fi - fi0
+        t_rel = t - (start or 0)  # table times are window-relative too
         h0, w0 = img.shape[:2]
         sc = H / h0
         left = cv2.resize(img, (int(round(w0 * sc)) // 2 * 2, H))
@@ -214,7 +220,7 @@ def render_review(video, out_dir, game_cfg, broadcast_cfg=None, start=None, dura
         # event flashes
         y = 70
         for e in ev_list:
-            if 0 <= t - e["t"] <= FLASH_S:
+            if 0 <= t_rel - e["t"] <= FLASH_S:
                 col = EV_COL.get(e["type"], (255, 255, 255))
                 _text(left, f"{str(e['type']).upper()} team {int(e['team'])}", (14, y), 0.9, col, 2)
                 y += 32
@@ -224,7 +230,7 @@ def render_review(video, out_dir, game_cfg, broadcast_cfg=None, start=None, dura
                     _text(m, str(e["type"]), (c[0] + 22, c[1]), 0.4, col)
         clock = ""
         if len(ov_t):
-            i = max(0, np.searchsorted(ov_t, t, "right") - 1)
+            i = max(0, np.searchsorted(ov_t, t_rel, "right") - 1)
             cs = ov["clock_s"].iloc[i]
             if np.isfinite(cs):
                 clock = f"  clock {int(cs // 60)}:{int(cs % 60):02d}"

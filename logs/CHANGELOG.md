@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 02:10: review/detect: Q01 live-segment test, renderer frame-offset fix
+- **What:** Found the Q01 camera feed is FROZEN for clip 0-101 s (score bar keeps updating); from ~102 s (clock 1:02) a live camera from another angle. Added `configs/broadcast_aus_nats_q01_live.yaml` (corners read off 140 s). `pipeline/quick_preview.py`: background now built only from the analysed window. `review_ui/render.py`: tables use window-relative frame numbers/times, renderer used clip-absolute ones, so no boxes were drawn for any run with `--start` > 0; fixed. Tried YOLO-World zero-shot "robot": useless on this footage (1 box at 5% in 3 frames).
+- **Why:** User asked for a Q01 run + annotated video; wants 1-2 min test runs on ~1 min of action.
+- **Result / test:** 72 s window: pass+analysis 60 s, total ~100 s + re-render. Coverage red 97%/73%, blue 17%/45%. Visible problems: blue robots often labelled as red team, blue goal basket detected as a robot, 0 makes counted.
+- **Outputs (not in git):** `data/matches/Q01_live/review/review.mp4` (sent to Telegram).
+- **Next:** alliance colour from number plate region, mask goal baskets, retune on this window. Q02 has no freeze if a full match is needed.
+
 ## 2026-12-06 01:45: ingest/detect: 40x faster pipeline, first full real match (Q01)
 - **What:** `ingest/video.py`: pipe reader now `readinto` a preallocated buffer (was `bytes +=` per short Windows pipe read, capping decode at ~3 fps) -> 72 fps NVDEC. `detect/bootstrap.py`: half-resolution, vectorised ball filter, threaded per-frame CV (5.8 ms/frame). Added `pipeline/quick_preview.py` (bootstrap detector, no OCR/embeddings, review + summary) and `configs/broadcast_aus_nats_s1.yaml` (session 1 = Q01-Q04, bottom bar, field corners read off Q01).
 - **Why:** Q03 run was going at ~2 fps; user wants a fast analysed preview of the first match.

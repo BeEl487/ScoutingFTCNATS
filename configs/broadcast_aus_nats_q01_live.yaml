@@ -1,0 +1,13 @@
+# Q01 only: the wide camera is FROZEN 0-101 s of the clip; from ~102 s (clock 1:02) the stream shows a
+# live camera from the audience side. Field mat corners read off Q01 at 140 s (near-left, near-right, far-right, far-left).
+# Near corners sit under/behind the score bar, so they are extrapolated.
+calibration:
+  field_points: [[0,0],[144,0],[144,144],[0,144]]
+  image_points: [[310,770],[1530,830],[1375,495],[690,445]]
+  reference_frame: null
+overlay:
+  clock: [865,950,190,90]
+  red_score: [650,975,200,95]
+  blue_score: [1075,975,195,95]
+mask_band: [825, 1080]
+robot_ground_frac: 0.85
