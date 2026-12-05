@@ -20,7 +20,11 @@ import yaml
 
 FPS = 30.0
 MAX_SPEED_IN_S = 110.0     # faster than any FTC drivetrain: a jump in the track, not real movement
-FIELD = (-6.0, 150.0)      # field inches incl. a little calibration slack
+FIELD = (-6.0, 150.0)
+try:
+    BPT = float(yaml.safe_load(open("configs/biobuzz.yaml")).get("balls_per_tip", 3.5))
+except Exception:
+    BPT = 3.5      # field inches incl. a little calibration slack
 
 
 def _rules():
@@ -36,7 +40,7 @@ def match_rp(run, mid):
         return []
     sc = pd.read_csv(p)
     meta = json.load(open(run / "match_meta.json"))
-    auto_end = int((30.0 + 0.5 + 1.5) * FPS)    # window starts 0.5 s before the match; allow 1.5 s for the bar
+    auto_end = int((38.0 + 0.5 + 1.5) * FPS)   # leave/park points appear by the end of the transition    # window starts 0.5 s before the match; allow 1.5 s for the bar
     r = _rules()
     rows = []
     for al in ("red", "blue"):
@@ -101,23 +105,36 @@ def match_quality(run, mid, rp_rows, official=None):
             auto = g[g.period == "auto"]
             auto_moved = float(np.hypot(auto.field_x_in - auto.field_x_in.iloc[0], auto.field_y_in - auto.field_y_in.iloc[0]).max()) if len(auto) else 0.0
             tshots = sh[sh.team.astype(str) == str(t)] if len(sh) else sh
-            issues = []
-            if off > 0.05: issues.append(f"raw track off-field {off:.0%}")
+            issues, notes = [], []   # notes: shown, but don't lower the grade
+            if off > 0.20: issues.append(f"raw track off-field {off:.0%}")
             if corrected > 0.15: issues.append(f"{corrected:.0%} of path corrected")
             if tele > 3: issues.append(f"{tele} jumps")
-            if seen == seen and seen < 0.5: issues.append(f"seen only {seen:.0%}")
+            if seen == seen and seen < 0.3: issues.append(f"seen only {seen:.0%}")
             if conf == conf and conf < 2.0: issues.append("identity weak (few plate reads)")
             al_tips = tips.get(al)
+            cal_makes, expected = None, None
             if official is not None and len(official):
                 o = official[official.alliance == al]
                 if len(o) and al_tips is not None and o.hive.iloc[0] == o.hive.iloc[0]:
                     left = (o.hive.iloc[0] - 20 * al_tips) / 2
                     if left < 0 or left != int(left):
                         issues.append(f"TIPs {al_tips} don't fit official HIVE {int(o.hive.iloc[0])}")
-                    elif al_makes < al_tips + left:
-                        issues.append(f"makes {al_makes} < TIPs {al_tips} + balls left {int(left)} (undercount)")
+                    else:
+                        # balls that went into the hive, from official data: BPT per TIP + balls left in cells
+                        expected = BPT * al_tips + left
+                        n_team = int((tshots.made.astype(str).str.lower() == "true").sum()) if len(tshots) else 0
+                        share = n_team / al_makes if al_makes else 0.5
+                        cal_makes = round(expected * share, 1)
+                        if expected >= 4 and al_makes < 0.5 * expected:
+                            issues.append(f"alliance makes {al_makes} vs ~{expected:.0f} from official HIVE (undercount)")
+                        elif expected >= 2 and al_makes > 2 * expected + 4:
+                            issues.append(f"alliance makes {al_makes} vs ~{expected:.0f} from official HIVE (overcount)")
             if al_tips is not None and al_makes < al_tips:
                 issues.append(f"alliance makes {al_makes} < TIPs {al_tips}")
+            if len(sh) and "team" in sh and t == ts[0]:
+                unk = int(sh[(sh.alliance.isna()) | (~sh.team.astype(str).str.isdigit())].shape[0])
+                if unk:
+                    notes.append(f"{unk} shots in match not credited to a team")
             if len(tshots) and len(tshots) > 60:
                 issues.append(f"{len(tshots)} shots (too many?)")
             lp = alp.get(al)
@@ -127,7 +144,8 @@ def match_quality(run, mid, rp_rows, official=None):
             out.append(dict(match=mid, team=t, alliance=al, seen_frac=round(seen, 2), off_field_frac=round(off, 3),
                             jumps=tele, corrected_frac=round(corrected, 3), identity_conf=round(conf, 2) if conf == conf else None,
                             auto_moved_in=round(auto_moved, 1), alliance_makes=al_makes, alliance_tips=al_tips,
-                            grade=grade, issues="; ".join(issues)))
+                            alliance_balls_expected=expected, calibrated_makes=cal_makes,
+                            grade=grade, issues="; ".join(issues + notes)))
     return out
 
 

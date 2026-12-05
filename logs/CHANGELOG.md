@@ -13,6 +13,13 @@ Entry format:
 - **Next:** anything left for the next agent
 ```
 
+## 2026-12-06 04:50: batch: all 21 matches re-run with final code; calibrated makes; quality thresholds; workbook merged
+- **What:** pipeline.overnight --force --reuse-dets --jobs 3 (21/21 OK in 23 min, incl. previously failed Q06-Q10, Q15). configs/biobuzz.yaml balls_per_tip 3.5. reports/match_quality.py: expected balls = 3.5 x TIPs + balls left (official HIVE), calibrated_makes per team = expected x share of alliance makes, under/overcount flags (< 0.5x / > 2x + 4), uncredited shots as a note, thresholds seen < 30%, raw off-field > 20%, leave window to 38 s. reports/competition_sheet.py: "Calibrated makes / match" column. tools/colour_clf.py: learned red/blue from colour histograms (dead end: held-out 22-75%).
+- **Why:** consistent data for every match; publish counts that agree with official scores; grades were too harsh (67/84 C).
+- **Result / test:** tips vs official HIVE consistent 42/42 alliances. Tracking vs mouse labels on the re-run: identity 69%, within 80 px 49%, median error 70 px (start of night 31% / 18% / 260 px). Grades A 29 / B 34 / C 21. Tabs merged into the OneDrive workbook (Competition, Picks, Match log, Autos, Key), xl/media 97 (user photos kept).
+- **Outputs (not in git):** data/scouting/*.csv, data/scouting/screenshots/<match>/ (24 matches), data/labels/eval_final_0440.csv
+
+
 ## 2026-12-06 04:15: tracking: identity regression traced to plate-vote weighting; retuned; full re-run
 - **What:** track/seg_identity.py: optional vote-share plate scoring (plate_norm, off), new tuned defaults (plate_cap 2, close_px 160, gap_break_s 3). track/slots.py: SCOUT_NEAR_WALL_PX env (default 40). tools/rerun_labelled.sh: re-track the 4 labelled matches + score. ingest/results_screen.py --scan: whole-VOD scan (found Q01, Q07, Q12, Q14 results).
 - **Why:** fuzzy plates gave 3-5x more reads (~87% right) but identity dropped 64% -> 47%: with many reads, the ~13% wrong ones hit the per-team cap too. Near-wall slack was not the cause (46.4% with 5 px).

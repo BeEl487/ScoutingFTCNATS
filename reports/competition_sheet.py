@@ -30,7 +30,7 @@ COMP_COLS = [
     ("Team", "team", "0"), ("Rank", "rank", "0"), ("Matches", "matches", "0"), ("Avg alliance score", "avg_score", "0"),
     ("Total shots", "shots", "0"), ("Avg shots", "avg_shots", "0.0"),
     ("Makes (in)", "makes", "0"), ("Misses (out)", "misses", "0"), ("Accuracy", "acc", "0%"),
-    ("Guessed makes", "inferred", "0"), ("Avg RP", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
+    ("Guessed makes", "inferred", "0"), ("Calibrated makes / match", "cal_makes", "0.0"), ("Avg RP", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
     ("Avg auto shots", "avg_auto_shots", "0.0"),
     ("Avg auto dist (in)", "avg_auto_dist", "0"), ("Avg teleop dist (in)", "avg_teleop_dist", "0"),
     ("Avg still before shot (s)", "avg_still", "0.00"),
@@ -120,6 +120,8 @@ def competition_rows(summ, shots, sess, rp=None, qual=None):
         if qual is not None and len(qual):
             q = qual[qual.team.astype(str) == str(team)]
             r["data_ok"] = q.grade.isin(["A", "B"]).mean() if len(q) else None
+            if len(q) and "calibrated_makes" in q and q.calibrated_makes.notna().any():
+                r["cal_makes"] = q.calibrated_makes.mean()
         st = shots[shots.team == team].still_s.dropna() if len(shots) and "still_s" in shots else pd.Series(dtype=float)
         r["avg_still"] = st.mean() if len(st) else (d.still_med_s.mean() if "still_med_s" in d else None)
         se = sess[sess.team == team] if len(sess) and "team" in sess else pd.DataFrame()
@@ -348,7 +350,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
 
     # Match log (+ data grade/issues and the alliance's score-bar RP)
     if len(summ) and len(qual):
-        summ = summ.merge(qual[["match", "team", "grade", "issues"]].astype({"team": str}).rename(
+        summ = summ.merge(qual[["match", "team", "grade", "issues"] + (["calibrated_makes"] if "calibrated_makes" in qual else [])].astype({"team": str}).rename(
             columns={"grade": "data_grade", "issues": "data_issues"}), how="left",
             left_on=["match", summ.team.astype(str)], right_on=["match", "team"], suffixes=("", "_q"))
         summ = summ.drop(columns=[c for c in summ.columns if c.endswith("_q") or c == "key_1"])

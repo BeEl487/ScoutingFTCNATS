@@ -29,3 +29,4 @@ events:
   volley_gap_s: 1.5           # shots closer than this by one robot form a volley
   occlusion_cancel_s: 1.5     # intake cancelled if the ball reappears slowly near the robot within this
 our_team: 11143   # user's team: Picks tab ranks partners that complement it (main goal is data on other teams)
+balls_per_tip: 3.5   # fitted 2026-12-06 from 42 alliances: our makes ~= 3.5 x TIPs + balls left (official HIVE = 20 x TIPs + 2 x left)

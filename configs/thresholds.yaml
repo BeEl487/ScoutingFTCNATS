@@ -44,3 +44,5 @@ Cycle (s):                      {dir: low,  green: 10,   yellow: 18}
 "Data OK ":                     {dir: high, green: 0.8,  yellow: 0.5}
 Auto start vs us:               {dir: text, good: ok, bad: same start as us}
 Shooting spot vs us:            {dir: text, good: different spot, bad: same shooting spot}
+Calibrated makes / match:       {dir: high, green: 10,   yellow: 5}
+calibrated_makes:               {dir: high, green: 10,   yellow: 5}
