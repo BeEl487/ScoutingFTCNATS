@@ -1,0 +1,21 @@
+# BioBuzz game model. PLACEHOLDER VALUES until the game manual arrives (see docs/STATUS.md).
+# Field coords in inches; origin = near-left corner from the broadcast camera, y away from camera.
+name: BioBuzz
+field: {width_in: 144, height_in: 144}
+match: {auto_s: 30, transition_s: 0, teleop_s: 120}   # total clock 150 s
+classes: [robot_red, robot_blue, ball]                 # YOLO class order
+max_balls_held: 3
+goals:                                                 # field coords + height of the opening
+  red:  {x: 132, y: 132, height_in: 38, radius_px_per_ppi: 9}
+  blue: {x: 12,  y: 132, height_in: 38, radius_px_per_ppi: 9}
+points: {ball_auto: 2, ball_teleop: 1}
+detection:
+  conf_robot: 0.35
+  conf_ball: 0.15
+events:
+  intake_margin_px: 25        # ball track ends within robot bbox expanded by this -> intake
+  launch_margin_px: 25        # ball track starts within robot bbox expanded by this -> launch candidate
+  launch_speed_px_s: 250      # min initial ball speed for a shot
+  robot_stop_speed_in_s: 8    # robot considered stopped / aiming below this
+  volley_gap_s: 1.5           # shots closer than this by one robot form a volley
+  occlusion_cancel_s: 1.5     # intake cancelled if the ball reappears slowly near the robot within this

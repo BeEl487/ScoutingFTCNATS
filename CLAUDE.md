@@ -69,8 +69,8 @@ videos/            downloaded VODs (git-ignored, folder kept via .gitkeep)
 .venv/             Python 3.11 venv (git-ignored)
 ```
 
-Planned code layout (create these as you build; update this tree when you do):
-`ingest/`, `calib/`, `detect/`, `track/`, `events/`, `metrics/`, `review_ui/`, `reports/`, `tests/`, `configs/`, `data/` (git-ignored).
+Code layout (module-by-module interfaces and all data table schemas are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
+`common/` (config, geometry, Parquet store, OCR worker), `ingest/`, `calib/`, `detect/`, `track/`, `events/`, `metrics/`, `pipeline/` (GPU pass + analysis orchestration + CLI), `review_ui/`, `reports/`, `tests/` (incl. `tests/synth/` synthetic match generator), `configs/`, `models/` (weights, git-ignored), `data/` (git-ignored).
 
 ## Environment
 
