@@ -21,6 +21,9 @@ broadcast overlay + results-screen parser, cross-match gallery, synthetic match 
 - **Camera:** one wide shot of the field, angled from one side; the position changes between sessions (compare Q10 and Q26), so calibrate per session. In the teleop period the clock was read on about 106 of 120 seconds per match (the rest are occlusions/cutaways), so cutaways and replays are rare inside a match. No cutaway replays were seen in the spot-checked frames.
 - **Suggested pilot:** Q10 (`videos/matches/Q10.mp4`), clip time **66-126 s** (teleop, match clock about 1:38 down to 0:38). Wide shot held, all 4 robots visible in frames at 66, 96 and 126 s. Q26 at clip 60-120 s also works. Full walkthrough for another laptop: [SPLIT_VOD_GUIDE.md](SPLIT_VOD_GUIDE.md).
 
+## Overnight batch
+Double-click `tools/overnight.bat` (or `.venv\Scripts\python -m pipeline.overnight`, `--dry` for the plan): reads teams from the score bar, picks the mask band per layout, runs every match except Q01, refreshes Excel, sends one Telegram message. Log `data/overnight.log`.
+
 ## Known issues / next
 1. Two broadcast layouts: score bar top (`configs/broadcast_aus_nats.yaml`, e.g. Q8) and bottom (`configs/broadcast_aus_nats_bottom.yaml`, Q3). Field corner points are rough estimates: calibrate with `pipeline.cli calibrate`.
 2. Real detector: run `detect.autolabel` on Q03 output -> fix labels with `detect.label_review` -> `detect.build_dataset` -> `pipeline.cli train`.

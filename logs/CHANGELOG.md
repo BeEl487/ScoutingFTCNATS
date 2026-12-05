@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:45: infra: unattended overnight batch (team OCR, layout-aware mask band, 2 matches in parallel)
+- **What:** `ingest/read_teams.py` (score-bar layout top/bottom by the red alliance panel + 4 team numbers by easyocr, majority over 8 frames; writes empty `teams` in match_meta.json). `pipeline/overnight.py` + `tools/overnight.bat` (every clip in matches.csv except Q01 per user; skips matches with `<id>_full/export/robot_summary.csv` unless `--force`; per-match worker process writes a config copy `data/overnight_cfg/<id>.yaml` with `mask_band` [825,1080] bottom / [0,270] top, runs `run_full.run`; 2 jobs in parallel, below-normal priority, 2 h timeout per match, crash -> logged + continue; Excel refresh then one Telegram message). `pipeline/run_full.py`: `run(..., cfg=)` override and `excel()` function (same behaviour). `track/slots.py`: `OCR_EVERY` readable from env `SCOUT_OCR_EVERY` (default 6 unchanged; overnight uses 3). No tracking logic changed.
+- **Why:** User wants all matches processed overnight with no agent involvement.
+- **Result / test:** read_teams exact on Q02/Q03/Q04 truths; Q05 red 26000,29081 blue 37063,10517 (layout votes bottom 3/top 5 -> top); Q06 red 18439,12993 blue 34174,36666 (matches the frame); Q15, Q26 read with 8/8 agreement. `--dry` plan for 19 matches OK. Real run `--only Q05`: OK in 5.0 min incl. teams + Excel; GPU peak ~4.5 GB total, so 2 parallel jobs fit.
+- **Outputs (not in git):** `data/overnight.log`, `data/overnight_logs/<id>.log`, `data/matches/Q05_full/export/`.
+- **Next:** double-click `tools/overnight.bat` (about 1 h for the remaining 18 matches). Team numbers are OCR (not checked against an official schedule).
+
 ## 2026-12-06 05:20: track/calib: hive-clipped robot boxes, GUI launcher for corner tool, full Q02 auto run
 - **What:** `track/slots.py`: hives found by colour every 3 frames inside the tracker; robot boxes overlapping a hive are cut at the hive's bottom edge (robots under/behind a lowered hive were merged into one giant blob and lost); fixed hive-box exclusion removed (only the BIOBUZZ sign, by box bottom, `static_exclude` shrunk). Field map now via `calib.field_map.load_H` and hand-marked `floor_polygon` if present. `tools/calib_click.bat` launches `calib.field_mask` with a window-capable OpenCV in `tools/cv2gui/` (git-ignored; venv has opencv-python-headless which breaks cv2 windows). Ran the full Q02 match (auto included) -> Autos tab now has one path per team.
 - **Why:** User: far-side robots lost behind hives; corner tool crashed (no GUI in cv2).

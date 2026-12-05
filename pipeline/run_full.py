@@ -27,7 +27,8 @@ def camera(mid):
     return "A"
 
 
-def run(mid, render=False):
+def run(mid, render=False, cfg=None):
+    """cfg: optional broadcast config path overriding the camera's (pipeline.overnight passes a layout-specific copy)."""
     meta_p = Path(f"data/matches/{mid}/match_meta.json")
     meta = json.load(open(meta_p))
     if not any(meta.get("teams", {}).values()):
@@ -35,7 +36,7 @@ def run(mid, render=False):
     out = Path(f"data/matches/{mid}_full"); out.mkdir(parents=True, exist_ok=True)
     shutil.copy(meta_p, out / "match_meta.json")
     start = max(0.0, meta.get("match_start_in_clip_s", 5.0) - 0.5)
-    cfg = CFG[camera(mid)]
+    cfg = cfg or CFG[camera(mid)]
     py = sys.executable
     t0 = time.time()
     common = ["--video", f"videos/matches/{mid}.mp4", "--broadcast", cfg, "--start", f"{start}", "--duration", f"{MATCH_S + 1}"]
@@ -43,6 +44,15 @@ def run(mid, render=False):
                     "--no-render", *common], check=True)
     subprocess.run([py, "-m", "track.slots", "--run", str(out), *common] + ([] if render else ["--no-render"]), check=True)
     print(f"{mid}: camera {camera(mid)} done in {time.time() - t0:.0f}s", flush=True)
+
+
+def excel():
+    """Refresh the stats copy of the user's workbook, then merge the tabs into their OneDrive workbook via Excel."""
+    from reports.competition_sheet import update_workbook
+    from reports.autos_sheet import update_autos
+    p = str(Path.home() / "OneDrive - Barker College" / "Scouting data - auto stats.xlsx")
+    update_workbook(p); update_autos(p)
+    subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/excel_merge_tabs.ps1"], check=False)
 
 
 def main():
@@ -54,12 +64,7 @@ def main():
     for m in a.matches:
         run(m, a.render)
     if a.excel:
-        from reports.competition_sheet import update_workbook
-        from reports.autos_sheet import update_autos
-        p = str(Path.home() / "OneDrive - Barker College" / "Scouting data - auto stats.xlsx")
-        update_workbook(p); update_autos(p)
-        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/excel_merge_tabs.ps1"], check=False)
-
+        excel()
 
 if __name__ == "__main__":
     main()
