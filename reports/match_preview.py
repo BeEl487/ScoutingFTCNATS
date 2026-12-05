@@ -42,6 +42,10 @@ def load_schedule(sd, our=OUR):
     if len(res):
         for _, g in res.groupby("match"):
             played.add(str(g["match"].iat[0]))
+    sq = Path(sd) / "schedule_qual.csv"   # from ingest.ftc_events_fetch: official played flags
+    if sq.exists():
+        q = pd.read_csv(sq, dtype=str)
+        played |= set(q[q.played == "True"].match)
     if not p.exists():
         rows = []
         if len(res):   # infer matches we played (template for the user to extend with upcoming ones)

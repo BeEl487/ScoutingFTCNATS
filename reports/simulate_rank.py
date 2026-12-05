@@ -3,7 +3,14 @@
 Usage: python -m reports.simulate_rank [--sims 3000] [--seed 1]
 Reads data/scouting/official_results.csv + team_names.csv, writes data/scouting/sim_rankings.csv.
 
-ASSUMPTIONS (the real remaining schedule is unavailable; ftcscout unreachable):
+REAL INPUTS (ingest.ftc_events_fetch): schedule_qual.csv (remaining matches are the real schedule), cmp_rankings.csv
+(current avg RP / avg score / plays = the standing), prior_team_stats.csv (2026 qualifier OPR per team). Strength is a
+Bayesian ridge: prior mean = a + b*prior_OPR (a,b fitted across teams, since championship scores are ~2x qualifier
+scores), prior variance tau^2 * n_ref / n_prior_alliances (more prior matches = tighter), updated by this event's
+alliance scores; sims draw team strength from the full posterior covariance. Falls back to a random schedule and
+official_results.csv if the fetched files are missing.
+
+OLD ASSUMPTIONS (still apply where noted):
 - Matches with no official result are unplayed. 63 qual matches, 42 teams -> 6 matches each; every team's
   remaining count = 6 - played. Remaining matches are a RANDOM schedule (no repeated partners where possible).
 - Team strength = ridge OPR (reports.strategy.opr) on official alliance scores; each sim draws the strength from
@@ -69,46 +76,113 @@ def make_schedule(need, played_pairs, rng, tries=30):
     return best
 
 
+def load_real(off):
+    """Real schedule + standings from ingest.ftc_events_fetch outputs, or None if missing."""
+    sp, rp_ = D / "schedule_qual.csv", D / "cmp_rankings.csv"
+    if not (sp.exists() and rp_.exists()):
+        return None
+    sch = pd.read_csv(sp)
+    rk = pd.read_csv(rp_)
+    played = sch[sch.played.astype(str) == "True"]
+    rows = []
+    for _, r in played.iterrows():   # all played alliances incl. matches missing from official_results (Q11/Q13)
+        rows.append(dict(team1=r.red1, team2=r.red2, score=r.red_score, foul=0.0))
+        rows.append(dict(team1=r.blue1, team2=r.blue2, score=r.blue_score, foul=0.0))
+    return sch[sch.played.astype(str) != "True"], pd.DataFrame(rows), rk
+
+
+def blended_strength(al, teams, prior, resid_sd, lam_note=None):
+    """Bayesian ridge: alliance score = x_a + x_b + noise(resid_sd), team strength x_t ~ N(m_t, v_t) where
+    m_t = a + b*prior_opr_t (a,b fitted across teams: CMP scores are ~2x qualifier scores, so the prior is rescaled)
+    and v_t = tau^2 * n_ref / n_prior_t (more prior alliances -> tighter prior). tau^2 = spread of the plain
+    event OPR around that line minus its sampling noise (floored). Teams with no prior fall back to the event mean.
+    Returns posterior mean (len nt), covariance (nt x nt), and a dict of diagnostics."""
+    ix = {t: i for i, t in enumerate(teams)}
+    nt = len(teams)
+    A = np.zeros((len(al), nt))
+    for k, (x, y) in enumerate(zip(al.team1.astype(int), al.team2.astype(int))):
+        A[k, ix[x]] = A[k, ix[y]] = 1
+    y = al.score.to_numpy(float)
+    mu = y.mean() / 2
+    n_cur = A.sum(0)
+    plain = np.linalg.solve(A.T @ A + np.eye(nt), A.T @ (y - 2 * mu)) + mu
+    pr = prior.reindex(teams)
+    has = pr.opr_prior.notna().to_numpy()
+    npri = pr.alliances.fillna(0).to_numpy(float)
+    if has.sum() >= 8:
+        b, a0 = np.polyfit(pr.opr_prior[has].to_numpy(float), plain[has], 1, w=np.sqrt(np.maximum(n_cur[has], 1)))
+        b = max(b, 0.0)
+    else:
+        b, a0 = 0.0, mu
+    m = np.where(has, a0 + b * pr.opr_prior.fillna(0).to_numpy(float), mu)
+    res = plain[has] - m[has]
+    tau2 = max(res.var() - np.mean(resid_sd ** 2 / (2 * np.maximum(n_cur[has], 1))), (0.6 * plain.std()) ** 2)
+    nref = npri[has].mean() if has.any() else 1.0
+    v = np.where(has, tau2 * nref / np.maximum(npri, 1), tau2 * 4)
+    W = np.diag(resid_sd ** 2 / v)
+    M = A.T @ A + W
+    x = np.linalg.solve(M, A.T @ (y - 2 * mu) + W @ (m - mu)) + mu
+    cov = resid_sd ** 2 * np.linalg.inv(M)
+    return x, cov, dict(slope=b, intercept=a0, tau=np.sqrt(tau2), plain=plain,
+                        prior_w=float(np.mean(np.diag(W)[has] / (np.diag(A.T @ A)[has] + np.diag(W)[has]))) if has.any() else 0)
+
+
 def main(sims=3000, seed=1):
     rng = np.random.default_rng(seed)
     off = pd.read_csv(D / "official_results.csv")
     names = pd.read_csv(D / "team_names.csv").set_index("team").name.to_dict()
     off = off.dropna(subset=["team1", "team2", "score"])
+    real = load_real(off)
+    al = real[1] if real else off
+    rk = real[2] if real else None
+    left = real[0] if real else None
     played = sorted(off.match.unique())
-    o_all, _ = opr(off)
-    teams = sorted(o_all.index)
+    o_all, _ = opr(al)
+    teams = sorted(set(rk.team.astype(int))) if rk is not None else sorted(o_all.index)
     ix = {t: i for i, t in enumerate(teams)}
     nt = len(teams)
-    # residual sd of alliance score vs OPR prediction
-    pred = off.team1.astype(int).map(o_all) + off.team2.astype(int).map(o_all)
-    in_sd = float((off.score - pred).std(ddof=2))
-    # in-sample residual is far too small (48 alliances, 42 teams): use 8-fold cross-validated residual instead
-    off = off.reset_index(drop=True)
+    # residual sd of alliance score vs OPR prediction: 8-fold cross-validated (in-sample is far too small)
+    al = al.reset_index(drop=True)
     cv = []
     for k in range(8):
-        te = off.index % 8 == k
-        o_k, _ = opr(off[~te])
-        pk = off[te].team1.astype(int).map(o_k) + off[te].team2.astype(int).map(o_k)
-        cv += list((off[te].score - pk.fillna(off.score.mean())).dropna())
+        te = al.index % 8 == k
+        o_k, _ = opr(al[~te])
+        pk = al[te].team1.astype(int).map(o_k) + al[te].team2.astype(int).map(o_k)
+        cv += list((al[te].score - pk.fillna(al.score.mean())).dropna())
     resid_sd = float(np.sqrt(np.mean(np.square(cv))))
-    n_played = pd.concat([off.team1, off.team2]).astype(int).value_counts()
-    se = {t: resid_sd / np.sqrt(2 * n_played.get(t, 1)) for t in teams}
+    n_played = pd.concat([al.team1, al.team2]).astype(int).value_counts()
+    # strength: prior-event OPR blended with this event (see blended_strength)
+    prior_p = D / "prior_team_stats.csv"
+    prior = pd.read_csv(prior_p).set_index("team") if prior_p.exists() else pd.DataFrame(columns=["opr_prior", "alliances"])
+    mu, cov, diag = blended_strength(al, teams, prior, resid_sd)
+    Lc = np.linalg.cholesky(cov + 1e-9 * np.eye(nt))
+    o_plain = pd.Series(diag["plain"], index=teams)
     # bonus-RP models
     bonus = {}
     for c in ("rp_swarm", "rp_pollinator1", "rp_pollinator2"):
         bonus[c] = fit_logistic(off.score.to_numpy(float), off[c].fillna(0).to_numpy(float))
-    # current standing
+    # current standing: real rankings page (avg RP x plays) when available, else official_results sums
     cur_rp = np.zeros(nt); cur_sc = np.zeros(nt); cur_n = np.zeros(nt)
-    for _, r in off.iterrows():
-        for t in (int(r.team1), int(r.team2)):
-            cur_rp[ix[t]] += r.rp_total; cur_sc[ix[t]] += r.score; cur_n[ix[t]] += 1
-    played_pairs = {frozenset((int(r.team1), int(r.team2))) for _, r in off.iterrows()}
+    if rk is not None:
+        for _, r in rk.iterrows():
+            i = ix[int(r.team)]
+            cur_n[i] = r.plays; cur_rp[i] = r.avg_rp * r.plays; cur_sc[i] = r.avg_match * r.plays
+    else:
+        for _, r in off.iterrows():
+            for t in (int(r.team1), int(r.team2)):
+                cur_rp[ix[t]] += r.rp_total; cur_sc[ix[t]] += r.score; cur_n[ix[t]] += 1
+    played_pairs = {frozenset((int(r.team1), int(r.team2))) for _, r in al.iterrows()}
     need = {t: PER_TEAM - int(cur_n[ix[t]]) for t in teams}
-    mu = np.array([o_all[t] for t in teams]); sd_t = np.array([se[t] for t in teams])
+    fixed = None
+    if left is not None:
+        fixed = [tuple(int(r[c]) for c in ("red1", "red2", "blue1", "blue2")) for _, r in left.iterrows()]
+        cnt = pd.Series([t for m in fixed for t in m]).value_counts()
+        bad = [t for t in teams if cnt.get(t, 0) != need[t]]
+        print(f"real remaining schedule: {len(fixed)} matches; teams whose remaining count != 6 - plays: {bad or 'none'}")
     ranks = np.zeros((sims, nt)); rps = np.zeros((sims, nt))
     for s in range(sims):
-        sched = make_schedule(dict(need), played_pairs, rng)
-        c = mu + rng.normal(0, 1, nt) * sd_t
+        sched = fixed if fixed is not None else make_schedule(dict(need), played_pairs, rng)
+        c = mu + Lc @ rng.normal(0, 1, nt)
         rp, sc, n = cur_rp.copy(), cur_sc.copy(), cur_n.copy()
         for m in sched:
             a = [ix[t] for t in m[:2]]; b = [ix[t] for t in m[2:]]
@@ -121,12 +195,13 @@ def main(sims=3000, seed=1):
                     r += rng.random() < 1 / (1 + np.exp(-(w[0] + w[1] * (win - m0) / s0)))
                 for i in me:
                     rp[i] += r; sc[i] += win; n[i] += 1
-        key = np.lexsort((rng.random(nt), -sc / n, -rp / n))
-        rk = np.empty(nt); rk[key] = np.arange(1, nt + 1)
-        ranks[s] = rk; rps[s] = rp / n
+        key = np.lexsort((rng.random(nt), -sc / np.maximum(n, 1), -rp / np.maximum(n, 1)))
+        rk_ = np.empty(nt); rk_[key] = np.arange(1, nt + 1)
+        ranks[s] = rk_; rps[s] = rp / np.maximum(n, 1)
     out = pd.DataFrame(dict(
         team=teams, name=[names.get(t, "") for t in teams], played=cur_n.astype(int),
-        current_rp_avg=(cur_rp / cur_n).round(2), opr=[o_all[t] for t in teams],
+        current_rp_avg=(cur_rp / np.maximum(cur_n, 1)).round(2), opr=o_plain.round(1).to_numpy(), opr_blended=mu.round(1),
+        prior_opr=[prior.opr_prior.get(t, np.nan) for t in teams],
         exp_final_rp_avg=rps.mean(0).round(2), exp_rank=ranks.mean(0).round(1),
         rank_sd=ranks.std(0).round(1), best_rank_p5=np.percentile(ranks, 5, axis=0),
         worst_rank_p95=np.percentile(ranks, 95, axis=0),
@@ -134,7 +209,7 @@ def main(sims=3000, seed=1):
         p_top10=(ranks <= 10).mean(0).round(3), p_top1=(ranks <= 1).mean(0).round(3)))
     out = out.sort_values("exp_rank").reset_index(drop=True)
     out.to_csv(D / "sim_rankings.csv", index=False)
-    print(f"played={len(played)} matches ({len(off)} alliances), resid_sd(CV)={resid_sd:.1f} (in-sample {in_sd:.1f}), sims={sims}")
+    print(f"played={len(al)//2} matches ({len(al)} alliances), resid_sd(CV)={resid_sd:.1f}, sims={sims}; prior line: cur_opr = {diag['intercept']:.1f} + {diag['slope']:.2f}*prior_opr, tau={diag['tau']:.1f}, mean prior weight={diag['prior_w']:.2f}")
     print(out.head(10)[["team", "name", "exp_rank", "p_top10", "p_top4", "exp_final_rp_avg"]].to_string(index=False))
     return out
 

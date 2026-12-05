@@ -5,6 +5,11 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 ingest: ftc-events fetcher + real schedule/prior-event priors in the rank simulation
+- New `python -m ingest.ftc_events_fetch` (+ `tests/test_ftc_events_fetch.py`): scrapes the public ftc-events pages (browser UA, cached HTML in data/scouting/ftc_events/, 0.6 s between requests; AUCMP pages re-fetched every run, prior-event pages only when missing / `--refresh-prior`). Writes data/scouting/schedule_qual.csv (all 63 quals, played flag, scores), our_schedule.csv (team 11143, 6 matches), cmp_rankings.csv, prior_events.csv / prior_rankings.csv (11 AU qualifiers, CMP teams only) and prior_team_stats.csv (per-event ridge OPR via reports.strategy.opr, match-weighted; match-weighted avg RP). AUCMP verified as the event (Q01 35755+11147 vs 11148+29550, 59-139).
+- reports/simulate_rank.py: uses the real remaining schedule (37 matches, per-team counts match 6 - plays) and the real rankings page as the current standing; strength = Bayesian ridge with prior-event OPR (rescaled by a fitted line, prior variance shrinks with number of prior alliances). Falls back to the old random schedule if files are missing. reports/match_preview.py: `played` also taken from schedule_qual.csv.
+- Limits: playoffs/elim results not fetched; prior RP is the site's avg RP, prior OPR includes foul points; Q11/Q13 have scores in schedule_qual but no RP breakdown (standing uses the rankings page).
+
 ## 2026-12-06 reports: match preview (reports/match_preview.py)
 - New `python -m reports.match_preview [--xlsx X] [--scouting-dir D] [--team 11143] [--include-played] [--watch SECONDS]` + `tests/test_match_preview.py`. Reads data/scouting/our_schedule.csv (match,red1,red2,blue1,blue2; template inferred from official_results.csv if missing), builds an `Upcoming` tab (colour coded via configs/thresholds.yaml) and data/scouting/previews/<match>.md|png with OPR/npOPR, accuracy, shoot times, cycle, defence tendency, zone, auto routes, data grade, threat + counter per team. Re-reads all_*.csv every run; --watch re-runs when all_shots.csv changes. competition_sheet.py not modified. Auto points show ~0 unless points.ball_auto is set in configs/biobuzz.yaml.
 
