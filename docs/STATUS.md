@@ -11,6 +11,14 @@ GPU pass (`pipeline/run_match.py`), tracking + whole-match identity, events, met
 review video + summary, Streamlit app, auto-labelling + label tool + dataset builder, batch runner, reports/team pages/pick helper,
 broadcast overlay + results-screen parser, cross-match gallery, synthetic match generator.
 
+## Match clips (ingest/split_vod.py): DONE
+- **22 clips with field footage** in `videos/matches/`: Q01-Q10 and Q15-Q26 (about 173 s each: 5 s before the clock starts, 158 s match, 10 s after). Index `data/matches/matches.csv`, per-match `data/matches/<id>/match_meta.json` (`match_start_in_clip_s` = where the clock first reads 2:30 inside the clip), boundaries `data/schedule/segments.csv`, check sheets `data/schedule/verify/<id>.png`.
+- **Not cut:** Q12 and Q14 were played on Field 2: the broadcast shows only a full-screen clock graphic, no robots (listed in matches.csv as `NOT CUT`). **Q11 and Q13 are not in the stream at all.** The VOD ends at Q26 (rankings screen: 26 of 63 played).
+- **Teams/scores are missing** in matches.csv and most meta files: the ftcscout API times out from here (403 without a User-Agent, then read timeouts). Team numbers and official scores for Q1-Q26 are also on the closing results/rankings screen of the VOD (~14400 s) if the web stays down. `cut` merges into existing meta files, so fill `data/schedule/schedule.csv` and re-run `python -m ingest.split_vod cut` (no `--force`, no re-cutting).
+- **Clock:** static 2:30, then auto 2:30->2:00 (30 s), a 0:08->0:00 transition (8 s), then teleop 2:00->0:00 (120 s). A match is 158 s. Clock overlay boxes (1920x1080, x,y,w,h): bottom layout `865,950,190,90`, top layout `865,125,190,90`; match label `1100,825,480,65` (bottom) / `1100,0,480,65` (top). Full-screen Field 2 clock: `520,400,880,440`. The score bar is at the bottom for Q01-Q04 and at the top from Q05 on.
+- **Camera:** one wide shot of the field, angled from one side; the position changes between sessions (compare Q10 and Q26), so calibrate per session. In the teleop period the clock was read on about 106 of 120 seconds per match (the rest are occlusions/cutaways), so cutaways and replays are rare inside a match. No cutaway replays were seen in the spot-checked frames.
+- **Suggested pilot:** Q10 (`videos/matches/Q10.mp4`), clip time **66-126 s** (teleop, match clock about 1:38 down to 0:38). Wide shot held, all 4 robots visible in frames at 66, 96 and 126 s. Q26 at clip 60-120 s also works. Full walkthrough for another laptop: [SPLIT_VOD_GUIDE.md](SPLIT_VOD_GUIDE.md).
+
 ## Known issues / next
 1. Two broadcast layouts: score bar top (`configs/broadcast_aus_nats.yaml`, e.g. Q8) and bottom (`configs/broadcast_aus_nats_bottom.yaml`, Q3). Field corner points are rough estimates: calibrate with `pipeline.cli calibrate`.
 2. Real detector: run `detect.autolabel` on Q03 output -> fix labels with `detect.label_review` -> `detect.build_dataset` -> `pipeline.cli train`.

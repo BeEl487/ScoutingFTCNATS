@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 01:30: ingest: Split the VOD into one clip per match
+- **What:** Added `ingest/split_vod.py` (stages `scan`, `segment`, `label`, `schedule`, `check`, `cut`, `verify`, `all`), `tests/test_split_vod.py` (38 tests) and `docs/SPLIT_VOD_GUIDE.md` (how to reproduce on another laptop: download format, setup, every stage, troubleshooting, how to re-measure overlay boxes). Installed `easyocr` (and small deps) into `.venv`; `opencv-python-headless` also ended up installed next to `opencv-python`.
+- **Why:** The pipeline and detector training need one clip per match instead of a 4 h VOD.
+- **Result / test:** 38 pytest tests pass. Real run: 24 matches found, 22 cut with field footage (Q01-Q10, Q15-Q26), Q12/Q14 are Field 2 clock-only screens (not cut), Q11/Q13 not in the stream. Spot-checked sheets for Q01, Q10, Q15 and Q26 (and the OCR label across Q25/Q26): first frame reads 2:30, last reads 0:00/0:01 with the score, match numbers match the on-screen label. Clock model learned from real data: auto 2:30->2:00, 8 s transition 0:08->0:00, teleop 2:00->0:00 (158 s). Bugs found by running on real data and fixed: static 2:30/0:00 screens were read as matches (242 false matches), OCR digit drops split runs, and the first version assumed a 150 s match (start was 8 s late). `cut` now merges into existing `match_meta.json` so it doesn't wipe fields other agents add (the lead had written teams/scores into Q01). Teams/scores NOT filled: ftcscout times out from this machine.
+- **Outputs (not in git):** `videos/matches/*.mp4`, `data/matches/matches.csv`, `data/matches/<id>/match_meta.json`, `data/schedule/{clock_scan,segments}.csv`, `data/schedule/verify/<id>.png`. `videos/matches/preview_Q03_rough.mp4` is the earlier hand-cut preview the lead's Q03 run uses; I left it in place.
+- **Next:** Fill `data/schedule/schedule.csv` (ftcscout when reachable, or the VOD's closing results screen) and run `python -m ingest.split_vod cut` to add teams/scores to the meta files. Overlay boxes and layout notes for `configs/broadcast_*.yaml` are in STATUS.md.
+
 ## 2026-12-06 00:20: infra: WSL set up for Claude Code
 - **What:** Configured WSL Ubuntu-22.04 git (identity, Windows credential manager, safe.directory), copied project memory into WSL's Claude folder, added `.gitattributes` (`* text=auto`, so CRLF/LF stops showing every file as modified), added a WSL section to `CLAUDE.md`.
 - **Why:** The user is moving their working Claude session to WSL.
