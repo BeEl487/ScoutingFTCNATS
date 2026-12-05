@@ -5,6 +5,11 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: Overview tab (all teams, one page, colour-coded)
+- reports/competition_sheet.py: new "Overview" tab (team, name, rank, total shoot time, accuracy, shots/makes, avg makes+shots+shoot time per match, per-session shoot time, calibrated makes, auto shots/makes, auto route/end zone/variety from autos_sheet path clustering (no PNGs rendered), score, RP, data OK, manual Notes kept). configs/thresholds.yaml: new keys for total shoot time, avg makes/shots/shoot time, auto makes.
+- Tested on temp copy %TEMP%/overview_test.xlsx (39 teams, 15 colour rules); test_autos_sheet + test_reports pass. OneDrive workbook NOT touched; tools/excel_merge_tabs.ps1 writes straight to it and its default Tabs list lacks "Overview" (pass -Tabs to include it).
+- Park result is not in the data; end zone of main auto path is used instead.
+
 ## 2026-12-06 reports: Team name column in Competition tab
 - reports/competition_sheet.py: new `Team name` column read from data/scouting/team_names.csv (team,name); blank until filled. ftcscout API is unreachable, so names must come from that file.
 - Not done yet: 'lost until first seen, never lost again' tracking rule; autos on the Competition page.

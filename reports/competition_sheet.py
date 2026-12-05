@@ -345,6 +345,70 @@ def _key_sheet(wb, th):
     for L in "BCDE":
         ws.column_dimensions[L].width = 16
 
+OV = "Overview"
+OV_COLS = [
+    ("Team", "team", "0"), ("Team name", "name", "@"), ("Rank", "rank", "0"), ("Matches", "matches", "0"),
+    ("Total shoot time (s)", "shoot_time_total", "0.0"), ("Accuracy", "acc", "0%"),
+    ("Total shots", "shots", "0"), ("Makes (in)", "makes", "0"),
+    ("Avg makes / match", "avg_makes", "0.0"), ("Avg shots / match", "avg_shots", "0.0"),
+    ("Avg shoot time / match (s)", "shoot_time_match", "0.0"), ("Avg shoot time / session (s)", "shoot_total", "0.00"),
+    ("Calibrated makes / match", "cal_makes", "0.0"), ("Avg auto shots", "avg_auto_shots", "0.0"),
+    ("Avg auto makes", "avg_auto_makes", "0.0"), ("Auto route", "auto_route", "@"), ("Auto end zone", "auto_end", "@"),
+    ("Auto variety", "auto_variety", "@"), ("Avg alliance score", "avg_score", "0"), ("Avg RP", "avg_rp", "0.0"),
+    ("Data OK", "data_ok", "0%"),
+]
+
+
+def _auto_summary(sd):
+    """{team: dict(route, end zone, variety)} from the tracked auto paths (no images rendered)."""
+    out = {}
+    try:
+        from reports import autos_sheet as A
+        tp = Path(sd) / "all_robot_track.csv"
+        if not tp.exists():
+            return out
+        paths = A.extract_paths(pd.read_csv(tp))
+        by = {}
+        for (m, t), v in paths.items():
+            by.setdefault(t, []).append((m, v["xy"]))
+        for t, tp_ in by.items():
+            cl = A.cluster_team(sorted(tp_))
+            best = max(cl, key=lambda c: len(c["members"]))
+            xy = tp_[best["rep"]][1]
+            out[str(t)] = dict(route=A._route(xy).replace("drives to ", "").replace("stays in place", "stays"),
+                               end=A._zone(*xy[-1]), variety=f"{len(cl)} route(s); main {len(best['members'])}/{len(tp_)} matches")
+    except Exception as e:
+        print("auto summary failed:", repr(e))
+    return out
+
+
+def _overview_sheet(wb, sd, th, rows, summ, sess, shots, names):
+    autos = _auto_summary(sd)
+    out = []
+    for r in rows:
+        r = dict(r); t = str(r["team"]); n = max(r.get("matches") or 1, 1)
+        r["name"] = names.get(t.strip())
+        r["avg_makes"] = (r.get("makes") or 0) / n
+        se = sess[sess.team.astype(str) == t] if len(sess) and "team" in sess else pd.DataFrame()
+        if len(se):
+            r["shoot_time_total"] = se.total_s.sum(); r["shoot_time_match"] = se.total_s.sum() / n
+        d = summ[summ.team.astype(str) == t] if len(summ) else pd.DataFrame()
+        if len(shots) and "period" in shots:
+            a = shots[(shots.team.astype(str) == t) & (shots.period == "auto")]
+            r["avg_auto_makes"] = int(a.made.astype(str).str.lower().eq("true").sum()) / n
+        a2 = autos.get(t, {})
+        r["auto_route"], r["auto_end"], r["auto_variety"] = a2.get("route"), a2.get("end"), a2.get("variety")
+        out.append(r)
+    h = [a for a, _, _ in OV_COLS]
+    manual, keep = _read_manual(wb[OV] if OV in wb.sheetnames else None, set(h), ["Team"])
+    manual += [m for m in ("Notes",) if m not in manual]
+    ws = _write_sheet(wb, OV, h, [f for _, _, f in OV_COLS], [[_num(r.get(k)) for _, k, _ in OV_COLS] for r in out],
+                      [(_team_key(r["team"]),) for r in out], manual, keep, ["Team"], 1)
+    ws.column_dimensions["B"].width = 26
+    for L in ("P", "Q", "R"):
+        ws.column_dimensions[L].width = 30
+    _colour(ws, th)
+
 
 def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     sd = Path(scouting_dir)
@@ -377,6 +441,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
                         [(_team_key(r["team"]),) for r in rows], manual, keep, ["Team"], 0)
     _colour(ws_c, th)
 
+    summ_all = summ
     # Match log (+ data grade/issues and the alliance's score-bar RP)
     if len(summ) and len(qual):
         summ = summ.merge(qual[["match", "team", "grade", "issues"] + (["calibrated_makes"] if "calibrated_makes" in qual else [])].astype({"team": str}).rename(
@@ -403,6 +468,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
     _link_screens(ws_l, sd)
     _colour(ws_l, th)
+    _overview_sheet(wb, sd, th, rows, summ_all, sess, shots, names)
     _picks_sheet(wb, sd, th)
     _key_sheet(wb, th)
 

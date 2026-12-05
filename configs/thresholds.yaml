@@ -46,3 +46,10 @@ Auto start vs us:               {dir: text, good: ok, bad: same start as us}
 Shooting spot vs us:            {dir: text, good: different spot, bad: same shooting spot}
 Calibrated makes / match:       {dir: high, green: 10,   yellow: 5}
 calibrated_makes:               {dir: high, green: 10,   yellow: 5}
+# Overview tab
+Total shoot time (s):           {dir: high, green: 60,   yellow: 25}
+Avg makes / match:              {dir: high, green: 8,    yellow: 4}
+Avg shots / match:              {dir: high, green: 12,   yellow: 6}
+Avg shoot time / match (s):     {dir: high, green: 25,   yellow: 10}
+Avg shoot time / session (s):   {dir: low,  green: 3.0,  yellow: 6.0}
+Avg auto makes:                 {dir: high, green: 2,    yellow: 0.7}
