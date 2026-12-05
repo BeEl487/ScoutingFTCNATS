@@ -21,6 +21,13 @@ Facts from the user: our team **11143**; 1 point per ball, a completed hive = +2
 9. **Plausible auto paths + always tracked:** every robot must have a position every frame (estimate when hidden), never outside the field (clamp/reject), no teleports; flag paths that fail these checks instead of showing them.
 6. Screenshots per match in data/scouting/screenshots/<match>/, workbook tidy (tabs only via tools/excel_merge_tabs.ps1).
 
+
+### Overnight progress (updated 01:15)
+- Done: manual scoring/RP in configs/biobuzz.yaml; top-layout score bar; official results screen reader (ingest/results_screen.py -> data/scouting/official_results.csv, 20/21 clipped matches read, all sums check); OPR/npOPR; RP + data grades (reports/match_quality.py); strategy + Picks tab (reports/strategy.py); screenshots (reports/screenshots.py); time-segmented identity (track/seg_identity.py) + fuzzy plates; plausible paths, every team positioned every frame.
+- Tracking vs user's mouse labels (tools/eval_tracking.py): identity 31% -> 64%, within 80 px 18% -> 43%.
+- 01:20 findings: (1) detector alliance colour (detect/bootstrap.py red/blue HSV) calls blue robots RED ~95% of the time -> colour votes mislead identity; fix the blue HSV range / use bumper strip, or keep w_col=0. (2) Fuzzy plates: 3-5x more reads, ~87% correct on labelled robots. (3) BUT re-run of Q02-Q05 (fuzzy plates + OCR every 3 + near-wall floor -40 px) scored identity 47% (vs 64% before); offline: w_col=0,w_keep=8 -> 51%. Suspect the near-wall tolerance added junk detections; test reverting it first (track/slots.py floor test) and re-score with tools.eval_tracking.
+- Next: fix regression above; full --force --reuse-dets re-run of all matches; balls-per-TIP from official HIVE points; merge tabs into OneDrive workbook; scan VOD for Q11-Q14/Q27+ results.
+
 ## Done (base code, all unit-tested on fixtures only)
 GPU pass (`pipeline/run_match.py`), tracking + whole-match identity, events, metrics, advanced metrics (periods/defense/park),
 review video + summary, Streamlit app, auto-labelling + label tool + dataset builder, batch runner, reports/team pages/pick helper,
