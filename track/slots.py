@@ -19,7 +19,7 @@ from scipy.optimize import linear_sum_assignment
 MAX_W, MAX_H, MIN_W = 300, 260, 50       # px at 1920x1080: drop blobs bigger than one robot
 GATE = 140                               # px: max jump between prediction and detection
 COAST_S = 4.0                            # seconds a slot may coast before it is shown as lost
-OCR_EVERY = 6                            # frames
+OCR_EVERY = int(__import__("os").environ.get("SCOUT_OCR_EVERY", 6))   # frames (pipeline.overnight may lower it)
 
 
 class Slot:
@@ -170,8 +170,10 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
     return pd.DataFrame(rows)
 
 
-def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None):
-    from events.shots import yellow_balls, find_hives
+def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, score_boxes=None, scores_out=None):
+    """score_boxes: {name: [x,y,w,h]} (red, blue scores; red_hive, blue_hive ball counts); if given, a dict
+    of overlay reads {frame, name: int|None} is appended to scores_out every ~0.5 s."""
+    from events.shots import yellow_balls, find_hives, read_score
     balls, hives_f = [], {}
     import easyocr
     rd = easyocr.Reader(["en"], gpu=True, verbose=False)
@@ -188,6 +190,8 @@ def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None):
             balls.append(yellow_balls(img, read_plates._m))
         if hive_roi is not None and f % 3 == 0:
             hives_f[f] = find_hives(img, hive_roi)
+        if score_boxes is not None and scores_out is not None and f % max(1, round(fps / 2)) == 0:
+            scores_out.append(dict(frame=f, **{k: read_score(img, b, rd, dark=k.endswith("_hive")) for k, b in score_boxes.items()}))
         if f % OCR_EVERY or f not in by:
             continue
         for _, r in by[f].iterrows():
@@ -268,6 +272,21 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
                 pts = [(int(x), int(y)) for ff, x, y in sh.path if ff <= f]
                 if not pts:
                     continue
+                if bool(sh.get("inferred", False)):   # guessed make: dashed orange, "MAKE? team"
+                    oc = (0, 140, 255)
+                    for p1, p2 in zip(pts, pts[1:]):
+                        L = max(1, int(np.hypot(p2[0] - p1[0], p2[1] - p1[1]) // 12))
+                        for q in range(0, L, 2):
+                            a1 = (int(p1[0] + (p2[0] - p1[0]) * q / L), int(p1[1] + (p2[1] - p1[1]) * q / L))
+                            a2 = (int(p1[0] + (p2[0] - p1[0]) * (q + 1) / L), int(p1[1] + (p2[1] - p1[1]) * (q + 1) / L))
+                            cv2.line(img, a1, a2, oc, 3)
+                    for q in range(0, 360, 40):
+                        cv2.ellipse(img, pts[-1], (16, 16), 0, q, q + 20, oc, 4)
+                    src = " (score)" if sh.get("source") == "score" else ""
+                    lab = f"MAKE? {sh.team} {sh.confidence:.0%}{src}"
+                    cv2.putText(img, lab, (pts[-1][0] + 20, pts[-1][1]), 0, 1, (0, 0, 0), 6)
+                    cv2.putText(img, lab, (pts[-1][0] + 20, pts[-1][1]), 0, 1, oc, 3)
+                    continue
                 landed = f >= sh.f_end
                 apex_f = min(sh.path, key=lambda q: q[2])[0]
                 col = (0, 220, 0) if (sh.made and f >= apex_f) else (0, 0, 255)
@@ -282,10 +301,12 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
         per = "AUTO" if mt < 30 else ("TRANSITION" if mt < 38 else ("TELEOP" if mt <= 158 else "POST"))
         bar = np.zeros((230, 2000, 3), np.uint8); y0 = 36
         cv2.putText(bar, f"match t {mt:5.1f}s  {per}", (20, y0), 0, 1.0, (0, 255, 255), 2)
-        cv2.putText(bar, "team   shot make miss  acc  still  dist(in)  status    spinup burst  total", (20, y0 + 36), 0, 1.0, (255, 255, 255), 2)
+        cv2.putText(bar, "team   shot make(+?) miss  acc  still  dist(in)  status    spinup burst  total", (20, y0 + 36), 0, 1.0, (255, 255, 255), 2)
         for i, t in enumerate(alliance):
             d = shots[(shots.team == t) & (shots.f_end <= f)] if shots is not None and len(shots) else pd.DataFrame(columns=["made", "still_s"])
             mk = int(d.made.sum()) if len(d) else 0
+            ni = int(d.inferred.sum()) if len(d) and "inferred" in d else 0
+            mks = f"{mk}(+{ni}?)" if ni else f"{mk}"
             acc = f"{100 * mk / len(d):3.0f}%" if len(d) else "  - "
             stl = f"{d.still_s.median():4.1f}s" if len(d) else "   - "
             dist, spread = live.get((t, f), (0, 0))
@@ -296,7 +317,7 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
             cur = sess[(sess.team == t) & (sess.f_still <= f) & (sess.f_move >= f)] if sess is not None and len(sess) else pd.DataFrame()
             if len(cur):
                 sx += f"  SHOOTING {(f - cur.f_still.iloc[0]) / fps:.1f}s"
-            cv2.putText(bar, f"{t} {len(d):>4} {mk:>4} {len(d) - mk:>4}  {acc} {stl} {dist:7.0f}   {status:8s}  {sx}",
+            cv2.putText(bar, f"{t} {len(d):>4} {mks:>8} {len(d) - mk:>4}  {acc} {stl} {dist:7.0f}   {status:8s}  {sx}",
                         (20, y0 + 36 * (i + 2)), 0, 1.0, c2, 2)
         if hive_at is not None:
             for hx, hy, hw, hh, hc in hive_at(f):
@@ -350,7 +371,16 @@ def main():
     fmask = flight_mask((1080, 1920), cal0["image_points"], hive_mask_boxes(bc))
     hb = hive_mask_boxes(bc)
     hx0 = min(b[0] for b in hb) - 200; hy0 = 0; hx1 = max(b[0] + b[2] for b in hb) + 200; hy1 = max(b[1] + b[3] for b in hb) + 220
-    votes, balls, hives_f = read_plates(a.video, a.start, n, tr, fps, teams, fmask, (hx0, hy0, hx1 - hx0, hy1 - hy0))
+    ov = bc.get("overlay") or {}
+    from events.shots import OVERLAY_DEFAULTS
+    score_boxes = None
+    if "red_score" in ov and "blue_score" in ov:   # hive-count boxes: config overlay.red_hive/blue_hive, else S1 defaults
+        score_boxes = {"red": ov["red_score"], "blue": ov["blue_score"],
+                       "red_hive": ov.get("red_hive", OVERLAY_DEFAULTS["red_hive"]),
+                       "blue_hive": ov.get("blue_hive", OVERLAY_DEFAULTS["blue_hive"])}
+    raw_scores = []
+    votes, balls, hives_f = read_plates(a.video, a.start, n, tr, fps, teams, fmask, (hx0, hy0, hx1 - hx0, hy1 - hy0),
+                                        score_boxes, raw_scores)
     hive_at = lambda f: hives_f.get(f - f % 3, [])
     team_of = assign(votes, sorted(tr.slot.unique()), teams)
     print("plate votes:", {s: {t: round(v, 1) for t, v in d.items()} for s, d in votes.items()})
@@ -360,17 +390,39 @@ def main():
     cal = bc["calibration"]
     from calib.field_map import load_H   # uses calibration.H from calib.field_mask if the user marked the floor
     Hm = np.asarray(load_H(bc), np.float64)
-    shots = find_shots(link(balls), tr, hive_mask_boxes(bc), Hm, fps, hive_at)
+    tracks = link(balls)
+    pd.DataFrame([(i, *p) for i, t in enumerate(tracks) for p in t], columns=["trk", "frame", "x", "y"]).to_parquet(run / "ball_tracks.parquet")
+    pd.DataFrame([dict(frame=f, hives=json.dumps([[int(v) for v in h[:4]] + [h[4]] for h in hv])) for f, hv in hives_f.items()]).to_parquet(run / "hives.parquet")
+    shots = find_shots(tracks, tr, hive_mask_boxes(bc), Hm, fps, hive_at)
+    from events.shots import shooting_sessions, infer_occluded, smooth_scores, score_crosscheck
+    n_obs = (len(shots), int(shots.made.sum()) if len(shots) else 0)
+    # balls that vanish at the back of a hive (guess = made_inferred), then the score bar cross-check
+    sess = shooting_sessions(shots, tr, Hm, fps)
+    shots = infer_occluded(tracks, shots, tr, hive_mask_boxes(bc), fps, hive_at, sess)
+    sess = shooting_sessions(shots, tr, Hm, fps)
+    if raw_scores:
+        sc = smooth_scores(raw_scores, fps)
+        pd.DataFrame(raw_scores).add_suffix("_raw").rename(columns={"frame_raw": "frame"}).merge(sc, on="frame").to_csv(run / "score_series.csv", index=False)
+        shots, steps = score_crosscheck(sc, shots, tr, alliance, fps, sess, hive_mask_boxes(bc))
+        steps.to_csv(run / "score_steps.csv", index=False)
+        if len(steps):
+            g = steps.groupby("alliance")[["balls", "detected_makes", "inferred_added"]].sum()
+            print("score bar steps vs makes:\n" + g.to_string())
+        sess = shooting_sessions(shots, tr, Hm, fps)
+    print(f"shots observed {n_obs[0]} (makes {n_obs[1]}) -> with inference {len(shots)} "
+          f"(makes {int(shots.made.sum()) if len(shots) else 0}, inferred {int(shots.inferred.sum()) if len(shots) else 0})")
     shots.drop(columns="path").to_csv(run / "shots.csv", index=False) if len(shots) else None
-    from events.shots import shooting_sessions
-    sess = shooting_sessions(shots, tr, Hm, fps); sess.to_csv(run / "shooting_sessions.csv", index=False)
+    sess.to_csv(run / "shooting_sessions.csv", index=False)
     if len(sess):
         print(sess.groupby("team")[["spinup_s", "burst_s", "total_s", "shots"]].mean().round(2).to_string())
     st = stats(shots, teams); st.to_csv(run / "shot_stats.csv", index=False); print(st.to_string(index=False))
     from reports.match_export import export
-    summ = export(run, meta["match_id"], tr, shots, alliance, Hm, fps, a.start, meta.get("match_start_in_clip_s", 0.0),
-                  Path(__file__).resolve().parents[1] / "assets" / "biobuzz_field.png", sess=sess)
-    print(summ.to_string(index=False))
+    try:   # the shared scouting workbook may be open/being written by another run; don't lose the render
+        summ = export(run, meta["match_id"], tr, shots, alliance, Hm, fps, a.start, meta.get("match_start_in_clip_s", 0.0),
+                      Path(__file__).resolve().parents[1] / "assets" / "biobuzz_field.png", sess=sess)
+        print(summ.to_string(index=False))
+    except Exception as e:
+        print("export failed:", repr(e))
     if not a.no_render:
         (run / "review").mkdir(exist_ok=True)
         render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm, shots,
