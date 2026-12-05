@@ -5,6 +5,12 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: photos for the 7 missing teams (dense track-guided search) and Sheet1 insert
+- New `tools/dbg/photo_dense.py` (OCR around tracker position every 10th frame) and `tools/dbg/photo_fill_missing.py` (crops chosen by eye from dense frames; rewrites index.csv rows and _contact.jpg). Strict step-30 reads were almost all scoreboard overlay, so the earlier pipeline had nothing for these teams. Live recording (videos/live) not needed.
+- Result: all 42 teams now have a photo. Plate legible: 11146 (Q17), 11148 (Q01), 11258 (Q21), 18359 (Q03, robot at field edge, crop limited above overlay bar), 30405 (Q02), 30781 (Q02). 37617 (Q08) is UNCONFIRMED: plate never visible; identified by elimination as the second red robot (11258 is the orange one); noted in index.csv, tile labelled UNCONFIRMED in _contact.jpg, photo has a pole across it.
+- Sheet1 --apply (backup Scouting data.backup-20261206-094914.xlsx): inserted 11148, 11258, 30405, 30781. 11146, 18359 and 37617 rows already hold in-cell pictures from before, so they were not touched (empty cells only). The 25 earlier floating pictures verified intact (29 photo_* shapes now). Note: the dry-run count lists rows with floating pictures as 'will get one'; apply skips them.
+- Tracker identity is unreliable in Q02/Q08 (30405 and 37617 tracks follow other robots), so frames were identified from visible plates, not from track team labels.
+
 ## 2026-12-06 reports: robot photos for Sheet1 (OCR plate scan, selection, Excel COM inserter)
 - New `reports/robot_photos.py` (`scan`: easyocr every 30th frame of videos/matches/Q*.mp4, plate digits matched to the 42 team numbers -> data/scouting/robot_photos/_reads.csv; `select`: isolation >60 px from other robots/plates, fully in frame, outside overlay bar, sharpness -> <team>.jpg, index.csv, _contact.jpg, _cands/), `reports/robot_photos_select.py`, `reports/sheet1_photos.py` (dry run by default; `--apply` backs up then inserts floating pictures via Excel COM into empty Photos cells only), data/scouting/robot_photos/missing_in_sheet1.csv.
 - Result: 35 of 42 teams have a plate-confirmed photo; 11146, 11148, 11258, 18359, 30405, 30781, 37617 have no clean frame (left missing). Sheet1: 13 rows already hold in-cell pictures (detected from the sheet XML `vm=` attribute; openpyxl shows #VALUE!). Insertion tested only on a copy in %TEMP% (13 existing pictures kept, 26 added). Tracker positions were not used (camera C tracks are unreliable).
