@@ -17,6 +17,24 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:30: review: Streamlit review UI
+- **What:** review_ui/app.py (match picker, review.mp4, frame slider with robot/ball boxes, editable events -> corrections.json, tracklet->team tags -> manual_tags.json, re-run analyze button, metrics table); tests/test_app.py. Installed streamlit into .venv.
+- **Why:** let the user review and correct pipeline output.
+- **Result / test:** pytest tests/test_app.py (helpers only; UI not launched).
+- **Next:** pipeline does not yet consume corrections.json; frame viewer uses match_meta clip/vod or <match>/clip.mp4.
+
+## 2026-12-05 23:59: detect: pseudo-label export, label review tool, dataset builder
+- **What:** new `detect/autolabel.py` (match dir + video -> YOLO images/labels in `data/real_labels/<match>/`, every Nth frame, conf filter, per-match train/val split in meta.json), `detect/label_review.py` (OpenCV correction tool: cycle class, delete, draw box, next/prev), `detect/build_dataset.py` (merge real labels + optional synth into one dataset with data.yaml; val stays real), `tests/test_autolabel.py`.
+- **Why:** bootstrap detections -> corrected labels -> train real YOLO.
+- **Result / test:** `pytest tests/test_autolabel.py` 2 passed (tiny synthetic fixture, CPU only). Not run on real footage; no training.
+- **Next:** run autolabel on Q8_pilot, correct with `python -m detect.label_review data/real_labels/Q8_pilot`, then build_dataset.
+
+## 2026-12-06 00:30: reports: batch runner, team aggregation, team pages
+- **What:** Added `pipeline/batch.py` (runs every match in `data/matches/matches.csv` through run_match + review render one at a time, skips matches with perf.json, `--limit`, `--low-priority` (below-normal priority + batch=2), `--force`, logs to `data/batch.log`, calls `tools/notify.py` on finish/failure), `reports/aggregate.py` (per-team table of means/medians/CV, est vs official score validation, writes `reports/out/teams.csv`, `validation.csv`, `teams.xlsx` if openpyxl present), `reports/team_pages.py` (per-team markdown + matplotlib charts, `index.md` rankings, `partner_fit` alliance-pick helper), `tests/test_reports.py`.
+- **Why:** Base code to scale from the pilot to all matches and produce scouting reports.
+- **Result / test:** `pytest tests/test_reports.py` 3 passed on tiny hand-made parquet fixtures. batch.py not run on real video (load). openpyxl is not installed in .venv, so xlsx is skipped with a warning.
+- **Next:** Create `data/matches/matches.csv`; run `python -m pipeline.batch --low-priority --limit 1` to verify end to end; `pip install openpyxl` for Excel.
+
 ## 2026-12-05 23:50: infra: Telegram notifications for all agents
 - **What:** Added `tools/notify.py` (sends a message or file to the user via @FTCScouting_bot; reads token and recipients from `~/.claude/channels/telegram-scouting/`, never fails the caller). Added a "Messaging the user on Telegram" section to `CLAUDE.md` with when to notify (milestone ready, long job done/failed, blocked, major push) and when not to. Bot also set to start at Windows login via a Startup shortcut (outside the repo).
 - **Why:** The user wants agents to message them when work finishes, not only answer when asked.
