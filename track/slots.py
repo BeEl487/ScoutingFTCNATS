@@ -80,7 +80,9 @@ def track(rd, fps, n_frames, hives):
     return pd.DataFrame(rows)
 
 
-def read_plates(video, start, n, tr, fps, teams):
+def read_plates(video, start, n, tr, fps, teams, fmask=None):
+    from events.shots import yellow_balls
+    balls = []
     import easyocr
     rd = easyocr.Reader(["en"], gpu=True, verbose=False)
     cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
@@ -90,6 +92,10 @@ def read_plates(video, start, n, tr, fps, teams):
         ok, img = cap.read()
         if not ok:
             break
+        if fmask is not None:
+            if not hasattr(read_plates, "_m"):
+                read_plates._m = cv2.resize(fmask, (img.shape[1] // 2, img.shape[0] // 2), interpolation=cv2.INTER_NEAREST)
+            balls.append(yellow_balls(img, read_plates._m))
         if f % OCR_EVERY or f not in by:
             continue
         for _, r in by[f].iterrows():
@@ -104,7 +110,7 @@ def read_plates(video, start, n, tr, fps, teams):
                         if str(t) == txt or (len(txt) == 4 and str(t).endswith(txt)):
                             votes.setdefault(int(r.slot), {}).setdefault(t, 0)
                             votes[int(r.slot)][t] += conf
-    return votes
+    return votes, balls
 
 
 def assign(votes, slot_ids, teams):
@@ -122,7 +128,7 @@ def field_base(S=720):
     return cv2.resize(img, (S, S), interpolation=cv2.INTER_AREA)
 
 
-def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None):
+def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=None):
     cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
     W, H = 1280, 720
     vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W + H, H))
@@ -152,6 +158,28 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None):
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, (0, 0, 0), 5)
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, col, 2)
         cv2.putText(img, f"t={start + f / fps:.1f}s  solid=seen  circle=estimated  yellow=ball", (20, 40), 0, 1, (255, 255, 255), 2)
+        if shots is not None and len(shots):
+            for _, sh in shots[(shots.f_start <= f) & (shots.f_end + int(fps) >= f)].iterrows():
+                pts = [(int(x), int(y)) for ff, x, y in sh.path if ff <= f]
+                if not pts:
+                    continue
+                landed = f >= sh.f_end
+                col = (0, 220, 0) if (sh.made and landed) else (0, 0, 255)
+                cv2.polylines(img, [np.array(pts)], False, col, 3)
+                cv2.circle(img, pts[-1], 16, col, 4)
+                if landed:
+                    cv2.putText(img, ("MAKE " if sh.made else "MISS ") + str(sh.team), (pts[-1][0] + 20, pts[-1][1]), 0, 1, col, 3)
+                elif f == sh.f_start or f - sh.f_start < 8:
+                    cv2.putText(img, f"SHOT {sh.team} still {sh.still_s:.1f}s", (pts[0][0] - 60, pts[0][1] + 40), 0, .9, (0, 0, 255), 3)
+            # live scoreboard
+            y0 = 80
+            cv2.rectangle(img, (10, y0 - 30), (520, y0 + 30 * len(alliance) + 10), (0, 0, 0), -1)
+            cv2.putText(img, "team   shots make miss  still(med)", (20, y0), 0, .8, (255, 255, 255), 2)
+            for i, t in enumerate(alliance):
+                d = shots[(shots.team == t) & (shots.f_end <= f)]
+                mk = int(d.made.sum()); st = f"{d.still_s.median():.1f}s" if len(d) else "-"
+                c2 = (80, 80, 255) if alliance[t] == "red" else (255, 160, 60)
+                cv2.putText(img, f"{t}  {len(d):>4} {mk:>4} {len(d) - mk:>4}   {st}", (20, y0 + 30 * (i + 1)), 0, .8, c2, 2)
         fm = base.copy()
         for _, r in by.get(f, pd.DataFrame()).iterrows():
             team = team_of.get(int(r.slot), ("?", 0))[0]
@@ -191,7 +219,10 @@ def main():
     rd = pd.read_parquet(run / "robot_dets.parquet")
     bd = pd.read_parquet(run / "ball_dets.parquet")
     tr = track(rd, fps, n, hive_mask_boxes(bc))
-    votes = read_plates(a.video, a.start, n, tr, fps, teams)
+    from events.shots import flight_mask, link, find_shots, stats
+    cal0 = bc["calibration"]
+    fmask = flight_mask((1080, 1920), cal0["image_points"], hive_mask_boxes(bc))
+    votes, balls = read_plates(a.video, a.start, n, tr, fps, teams, fmask)
     team_of = assign(votes, sorted(tr.slot.unique()), teams)
     print("plate votes:", {s: {t: round(v, 1) for t, v in d.items()} for s, d in votes.items()})
     print("slot -> team:", team_of)
@@ -199,7 +230,10 @@ def main():
     tr.drop(columns="box").to_parquet(run / "slot_tracks.parquet")
     cal = bc["calibration"]
     Hm = cv2.getPerspectiveTransform(np.float32(cal["image_points"]), np.float32(cal["field_points"]))
-    render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm)
+    shots = find_shots(link(balls), tr, hive_mask_boxes(bc), Hm, fps)
+    shots.drop(columns="path").to_csv(run / "shots.csv", index=False) if len(shots) else None
+    st = stats(shots, teams); st.to_csv(run / "shot_stats.csv", index=False); print(st.to_string(index=False))
+    render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm, shots)
     print("seen frac per slot:", tr.groupby("team").seen.mean().round(2).to_dict())
 
 

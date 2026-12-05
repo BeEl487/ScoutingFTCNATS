@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 03:00: events: shot checker (shooter, make/miss, still time) + Q02 test
+- **What:** `events/shots.py` (yellow balls in a flight zone up to the hives, frame-to-frame linking, rising track = shot, shooter = nearest robot slot, make = ends in hive box, still time before release); wired into `track/slots.py` (live per-team table, red ring in flight, green on make). `configs/broadcast_aus_nats_s1_main.yaml` (session-1 main camera corners re-read on Q02, hive boxes). Q02 teams written into `data/matches/Q02/match_meta.json` (red 30781+11143, blue 23334+30405, read off the score bar).
+- **Why:** User wants live shot counting per robot, make/miss, and still time before shooting; Q02 has no camera freeze.
+- **Result / test:** Q02 clip 70-130 s: detection ~1 min, tracker+shots ~1 min. 39 shots found (11143 25, 23334 12, 30405 2, 30781 0). Not hand-checked. Still time ~0 s for everyone: speed signal too noisy, needs fixing. Plate OCR never read 30781.
+- **Outputs (not in git):** `data/matches/Q02_mid/review/q02_30s.mp4` (sent to Telegram), `data/matches/Q02_mid/shots.csv`, `shot_stats.csv`.
+- **Next:** check shots against the video, fix still time (smooth speed, larger threshold), stop slot ID swaps.
+
 ## 2026-12-06 02:45: track: tracks never drop, top-down panel on real BioBuzz field
 - **What:** `track/slots.py`: slots coast forever (velocity decays, estimate parks at last position, drawn as outline), side panel maps robots/balls through the field homography onto `assets/biobuzz_field.png` (from github.com/alevaquero/FtcFieldSimulator-biobuzz, see `assets/SOURCES.txt`).
 - **Why:** User: partially hidden robots disappear; wants the field view back on a real BioBuzz field image.
