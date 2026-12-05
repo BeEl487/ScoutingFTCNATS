@@ -17,6 +17,12 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-05 23:40: infra: Telegram bot live (@FTCScouting_bot)
+- **What:** Bot created by the user (t.me/FTCScouting_bot). Token saved to `~/.claude/channels/telegram-scouting/.env` (outside the repo, never commit). Launched `telegram_bot.bat`.
+- **Why:** Finishes the Telegram setup from the previous entry.
+- **Result / test:** Telegram `getMe` confirmed the token is valid.
+- **Next:** Start the bot with `telegram_bot.bat` whenever it isn't running.
+
 ## 2026-12-05 23:30: track/events/metrics: analysis modules (tracker, identity, positions, events, metrics, analyze)
 - **What:** Added `track/tracker.py` (RobotTracker/BallTracker: CV Kalman + Hungarian, alliance gating, tracklet split at ambiguous crossings), `track/identity.py` (whole-match per-alliance assignment from OCR votes, appearance, overlap cannot-links, handoff must-links, manual tags), `metrics/positions.py`, `events/events.py`, `metrics/metrics.py`, `pipeline/analyze.py`, and `tests/test_analysis_*.py`.
 - **Why:** Pass 2 of the pipeline: raw tables to identity, positions, events, metrics (Parquet + CSV).
