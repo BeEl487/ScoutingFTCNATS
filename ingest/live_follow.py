@@ -108,6 +108,16 @@ def list_segments(live_dir: Path):
 # --------------------------------------------------------------------------------------
 # sources
 # --------------------------------------------------------------------------------------
+def _find_ytdlp():
+    """yt-dlp: the venv module if installed, else yt-dlp on PATH, else the WinGet copy."""
+    import glob, importlib.util, os, shutil
+    if importlib.util.find_spec("yt_dlp"):
+        return [sys.executable, "-m", "yt_dlp"]
+    p = shutil.which("yt-dlp") or next(iter(glob.glob(os.path.expandvars(
+        r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\yt-dlp.yt-dlp_*\yt-dlp.exe"))), None)
+    return [p] if p else [sys.executable, "-m", "yt_dlp"]
+
+
 class Recorder(threading.Thread):
     """yt-dlp | ffmpeg segmenter with retry/backoff. Never raises."""
 
@@ -115,7 +125,7 @@ class Recorder(threading.Thread):
         super().__init__(daemon=True)
         self.url, self.live_dir, self.seg_s, self.stall_s = url, live_dir, seg_s, stall_s
         self.cookies, self.deadline = cookies, (time.time() + max_hours * 3600 if max_hours else None)
-        self.ytdlp = ytdlp or [sys.executable, "-m", "yt_dlp"]
+        self.ytdlp = ytdlp or _find_ytdlp()
         self.stop = threading.Event()
         self.procs: list = []
 
