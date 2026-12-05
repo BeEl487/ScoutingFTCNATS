@@ -5,6 +5,9 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: qualification rank Monte Carlo (reports/simulate_rank.py)
+- New `reports/simulate_rank.py` (`python -m reports.simulate_rank --sims 3000`): simulates the unplayed qual matches (24 of 63 have official results; Q11/Q13 treated as unplayed) on random schedules (ftcscout unreachable, schedule fetch timed out), team strength = ridge OPR with uncertainty, noise = 8-fold CV residual sd (37 pts), RP = win 3 / tie 1 + logistic bonus RPs, rank = avg RP then avg score. Output `data/scouting/sim_rankings.csv` (git-ignored): exp rank, P(top 1/4/8/10), exp RP. Random-schedule assumption and tiny sample (48 alliances) make this rough.
+
 ## 2026-12-06 reports: Team name column in Picks and Match log
 - reports/competition_sheet.py: `Team name` next to Team in Picks and Match log (Competition and Overview already had it). Autos tab still shows number only (images sit in fixed columns).
 
