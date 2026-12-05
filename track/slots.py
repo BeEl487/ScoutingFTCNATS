@@ -29,7 +29,7 @@ class Slot:
 
     def predict(self):
         F = np.eye(4); F[0, 2] = F[1, 3] = 1
-        self.x = F @ self.x; self.x[2:] *= 0.95
+        self.x = F @ self.x; self.x[2:] *= 0.9
         self.P = F @ self.P @ F.T + np.diag([4, 4, 2, 2])
 
     def update(self, xy, box, f):
@@ -116,10 +116,17 @@ def assign(votes, slot_ids, teams):
     return {slot_ids[i]: (teams[j], -C[i, j]) for i, j in zip(ri, ci)}
 
 
-def render(video, start, n, tr, bd, team_of, alliance, out, fps):
+def field_base(S=720):
+    """Top-down BioBuzz field image (assets/biobuzz_field.png); camera side at the bottom."""
+    img = cv2.imread(str(Path(__file__).resolve().parents[1] / "assets" / "biobuzz_field.png"))
+    return cv2.resize(img, (S, S), interpolation=cv2.INTER_AREA)
+
+
+def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None):
     cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
     W, H = 1280, 720
-    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W, H))
+    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), fps, (W + H, H))
+    base = field_base(H); k = H / 144; ftrail = {}
     by = {f: g for f, g in tr.groupby("frame")}
     bb = {f: g for f, g in bd.groupby("frame")} if len(bd) else {}
     trail = {}
@@ -135,19 +142,36 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps):
             p = (int(r.x), int(r.y))
             trail.setdefault(r.slot, []).append(p); trail[r.slot] = trail[r.slot][-45:]
             cv2.polylines(img, [np.array(trail[r.slot])], False, col, 2)
-            if r.coast_s > COAST_S:
-                lab = f"{team} LOST"
-            elif r.seen and r.box is not None:
+            if r.seen and r.box is not None:
                 x1, y1, x2, y2 = [int(v) for v in r.box]
                 cv2.rectangle(img, (x1, y1), (x2, y2), col, 3); lab = f"{team}"
             else:  # estimated: uncertainty circle grows while coasting
-                cv2.circle(img, p, int(30 + 60 * r.coast_s), col, 2, cv2.LINE_4)
+                cv2.circle(img, p, int(min(160, 30 + 40 * r.coast_s)), col, 2, cv2.LINE_4)
                 lab = f"{team} est {r.coast_s:.1f}s"
             cv2.circle(img, p, 6, col, -1)
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, (0, 0, 0), 5)
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, col, 2)
         cv2.putText(img, f"t={start + f / fps:.1f}s  solid=seen  circle=estimated  yellow=ball", (20, 40), 0, 1, (255, 255, 255), 2)
-        vw.write(cv2.resize(img, (W, H)))
+        fm = base.copy()
+        for _, r in by.get(f, pd.DataFrame()).iterrows():
+            team = team_of.get(int(r.slot), ("?", 0))[0]
+            col = (60, 60, 255) if alliance.get(team) == "red" else (255, 150, 40)
+            gx, gy = cv2.perspectiveTransform(np.array([[[r.x, r.y]]], np.float32), Hm)[0, 0]
+            gx, gy = float(np.clip(gx, 6, 138)), float(np.clip(gy, 6, 138))
+            q = (int(gx * k), int((144 - gy) * k))
+            ftrail.setdefault(r.slot, []).append(q); ftrail[r.slot] = ftrail[r.slot][-90:]
+            cv2.polylines(fm, [np.array(ftrail[r.slot])], False, col, 2)
+            if r.seen:
+                cv2.rectangle(fm, (q[0] - 18, q[1] - 18), (q[0] + 18, q[1] + 18), col, -1)
+            else:
+                cv2.rectangle(fm, (q[0] - 18, q[1] - 18), (q[0] + 18, q[1] + 18), col, 2)
+            cv2.putText(fm, str(team), (q[0] - 26, q[1] - 24), 0, .6, (255, 255, 255), 2)
+        for _, b in bb.get(f, pd.DataFrame()).iterrows():
+            gx, gy = cv2.perspectiveTransform(np.array([[[(b.x1 + b.x2) / 2, b.y2]]], np.float32), Hm)[0, 0]
+            if 0 <= gx <= 144 and 0 <= gy <= 144:
+                cv2.circle(fm, (int(gx * k), int((144 - gy) * k)), 4, (0, 230, 255), -1)
+        cv2.putText(fm, "filled = seen, outline = estimated", (10, H - 12), 0, .55, (255, 255, 255), 1)
+        vw.write(np.hstack([cv2.resize(img, (W, H)), fm]))
     vw.release()
 
 
@@ -173,7 +197,9 @@ def main():
     print("slot -> team:", team_of)
     tr["team"] = tr.slot.map(lambda s: team_of.get(s, ("?", 0))[0])
     tr.drop(columns="box").to_parquet(run / "slot_tracks.parquet")
-    render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps)
+    cal = bc["calibration"]
+    Hm = cv2.getPerspectiveTransform(np.float32(cal["image_points"]), np.float32(cal["field_points"]))
+    render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm)
     print("seen frac per slot:", tr.groupby("team").seen.mean().round(2).to_dict())
 
 

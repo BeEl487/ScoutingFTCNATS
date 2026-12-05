@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 02:45: track: tracks never drop, top-down panel on real BioBuzz field
+- **What:** `track/slots.py`: slots coast forever (velocity decays, estimate parks at last position, drawn as outline), side panel maps robots/balls through the field homography onto `assets/biobuzz_field.png` (from github.com/alevaquero/FtcFieldSimulator-biobuzz, see `assets/SOURCES.txt`).
+- **Why:** User: partially hidden robots disappear; wants the field view back on a real BioBuzz field image.
+- **Result / test:** Q01 live window, ~1 min run. Not yet checked frame by frame.
+- **Outputs (not in git):** `data/matches/Q01_live/review/q01_mid15.mp4` (15 s, sent to Telegram).
+- **Next:** ball-into-hive counts per robot; stop slot ID swaps; hive mask that follows the hive.
+
 ## 2026-12-06 02:25: track: 4-slot robot tracker with coasting + plate-OCR team IDs
 - **What:** `track/slots.py` (post-pass on an existing run dir): drops oversized/hive boxes (`hive_boxes` in `configs/broadcast_aus_nats_q01_live.yaml`), Kalman slot per robot that coasts (estimated position + growing circle) when hidden, easyocr plate reads every 6 frames voted per slot, one-to-one team assignment, quick 1280x720 review video.
 - **Why:** User: robots lost when close together / near people, IDs jumping, big objects boxed, hives boxed as robots.
