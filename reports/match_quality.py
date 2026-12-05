@@ -68,7 +68,7 @@ def match_rp(run, mid):
     return rows
 
 
-def match_quality(run, mid, rp_rows):
+def match_quality(run, mid, rp_rows, official=None):
     tp = run / "export" / "robot_track.csv"
     if not tp.exists():
         return []
@@ -108,6 +108,14 @@ def match_quality(run, mid, rp_rows):
             if seen == seen and seen < 0.5: issues.append(f"seen only {seen:.0%}")
             if conf == conf and conf < 2.0: issues.append("identity weak (few plate reads)")
             al_tips = tips.get(al)
+            if official is not None and len(official):
+                o = official[official.alliance == al]
+                if len(o) and al_tips is not None and o.hive.iloc[0] == o.hive.iloc[0]:
+                    left = (o.hive.iloc[0] - 20 * al_tips) / 2
+                    if left < 0 or left != int(left):
+                        issues.append(f"TIPs {al_tips} don't fit official HIVE {int(o.hive.iloc[0])}")
+                    elif al_makes < al_tips + left:
+                        issues.append(f"makes {al_makes} < TIPs {al_tips} + balls left {int(left)} (undercount)")
             if al_tips is not None and al_makes < al_tips:
                 issues.append(f"alliance makes {al_makes} < TIPs {al_tips}")
             if len(tshots) and len(tshots) > 60:
@@ -125,12 +133,30 @@ def match_quality(run, mid, rp_rows):
 
 def build(matches_dir="data/matches", scouting_dir="data/scouting"):
     rp, q = [], []
+    off_p = Path(scouting_dir) / "official_results.csv"
+    off = pd.read_csv(off_p) if off_p.exists() else pd.DataFrame()
     for run in sorted(Path(matches_dir).glob("*_full")):
         mid = run.name[:-5]
         r = match_rp(run, mid); rp += r
-        q += match_quality(run, mid, r)
+        q += match_quality(run, mid, r, off[off.match == mid] if len(off) else off)
     sd = Path(scouting_dir); sd.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(rp).to_csv(sd / "all_rp.csv", index=False)
+    rp = pd.DataFrame(rp)
+    off_p = sd / "official_results.csv"   # ingest.results_screen: the real final, breakdown and RP
+    if off_p.exists() and len(rp):
+        off = pd.read_csv(off_p)[["match", "alliance", "score", "leave_park", "hive", "flower", "garden", "foul",
+                                   "rp_total", "rank1", "rank2", "sum_ok"]]
+        off = off.rename(columns={c: "off_" + c for c in off.columns if c not in ("match", "alliance")})
+        rp = rp.merge(off, on=["match", "alliance"], how="left")
+        if "tips" in rp:
+            rem = (rp.off_hive - 20 * rp.tips) / 2
+            rp["balls_left_in_cells"] = rem.where(rem >= 0)
+            rp["tips_consistent"] = (rem >= 0) & (rem == rem.round()) & (rem <= 40)
+        rp["rp"] = rp.off_rp_total.fillna(rp.get("rp_total_est"))
+        rp["rp_source"] = np.where(rp.off_rp_total.notna(), "official", "score bar est")
+    elif len(rp):
+        rp["rp"] = rp.get("rp_total_est"); rp["rp_source"] = "score bar est"
+    rp.to_csv(sd / "all_rp.csv", index=False)
+    rp = rp.to_dict("records")
     pd.DataFrame(q).to_csv(sd / "all_quality.csv", index=False)
     return pd.DataFrame(rp), pd.DataFrame(q)
 

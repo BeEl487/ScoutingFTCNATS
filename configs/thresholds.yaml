@@ -6,7 +6,9 @@ Avg shots:                      {dir: high, green: 12,   yellow: 6}
 Total shots:                    {dir: high, green: 30,   yellow: 12}
 Makes (in):                     {dir: high, green: 20,   yellow: 8}
 Misses (out):                   {dir: low,  green: 5,    yellow: 12}
-Avg RP (est):                   {dir: high, green: 4,    yellow: 2}
+Avg RP:                         {dir: high, green: 4,    yellow: 2}
+Rank:                           {dir: low,  green: 8,    yellow: 20}
+Avg alliance score:             {dir: high, green: 150,  yellow: 90}
 Avg alliance TIPs:              {dir: high, green: 7,    yellow: 4}
 Data OK:                        {dir: high, green: 0.8,  yellow: 0.5}
 Avg auto shots:                 {dir: high, green: 3,    yellow: 1}
@@ -29,11 +31,14 @@ burst_avg_s:                    {dir: low,  green: 1.0,  yellow: 2.5}
 shoot_total_avg_s:              {dir: low,  green: 3.0,  yellow: 6.0}
 NO_MOVEMENT:                    {dir: flag}
 data_grade:                     {dir: grade}
-alliance_rp_est:                {dir: high, green: 4,    yellow: 2}
+alliance_rp:                    {dir: high, green: 4,    yellow: 2}
+alliance_score:                 {dir: high, green: 150,  yellow: 90}
 alliance_tips:                  {dir: high, green: 7,    yellow: 4}
 # Picks tab
 Pick score:                     {dir: high, green: 90,   yellow: 60}
-Est points / match:             {dir: high, green: 90,   yellow: 55}
+Est points / match (video):     {dir: high, green: 90,   yellow: 55}
+npOPR:                          {dir: high, green: 75,   yellow: 45}
+OPR:                            {dir: high, green: 80,   yellow: 50}
 Makes / match:                  {dir: high, green: 12,   yellow: 6}
 Cycle (s):                      {dir: low,  green: 10,   yellow: 18}
 "Data OK ":                     {dir: high, green: 0.8,  yellow: 0.5}

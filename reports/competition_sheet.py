@@ -27,10 +27,10 @@ COMP, LOG = "Competition", "Match log"
 
 # (header, key in the computed row, number format)
 COMP_COLS = [
-    ("Team", "team", "0"), ("Matches", "matches", "0"),
+    ("Team", "team", "0"), ("Rank", "rank", "0"), ("Matches", "matches", "0"), ("Avg alliance score", "avg_score", "0"),
     ("Total shots", "shots", "0"), ("Avg shots", "avg_shots", "0.0"),
     ("Makes (in)", "makes", "0"), ("Misses (out)", "misses", "0"), ("Accuracy", "acc", "0%"),
-    ("Guessed makes", "inferred", "0"), ("Avg RP (est)", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
+    ("Guessed makes", "inferred", "0"), ("Avg RP", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
     ("Avg auto shots", "avg_auto_shots", "0.0"),
     ("Avg auto dist (in)", "avg_auto_dist", "0"), ("Avg teleop dist (in)", "avg_teleop_dist", "0"),
     ("Avg still before shot (s)", "avg_still", "0.00"),
@@ -38,6 +38,8 @@ COMP_COLS = [
     ("Avg total shooting time (s)", "shoot_total", "0.00"), ("Balls / session", "balls_per_session", "0.0"),
     ("NO_MOVEMENT matches", "no_move", "0"), ("Data OK", "data_ok", "0%"), ("Last match", "last_match", "@"),
 ]
+# computed columns that were renamed/removed: never carry them over as if they were typed by hand
+RETIRED = {"Makes", "Misses", "Avg RP (est)", "Est points / match", "alliance_bar_score", "alliance_rp_est"}
 COMP_MANUAL = ["Notes", "Pick rank", "Manual adjust"]
 LOG_MANUAL = ["Verified?", "Comment"]
 WIDE = {"Notes": 40, "Comment": 40}
@@ -101,11 +103,20 @@ def competition_rows(summ, shots, sess, rp=None, qual=None):
                  last_match=max(d.match.astype(str), key=_match_key))
         if len(shots) and "inferred" in shots:
             r["inferred"] = int((shots[shots.team.astype(str) == str(team)].inferred.astype(str).str.lower() == "true").sum())
-        if rp is not None and len(rp) and "rp_total_est" in rp:
+        if rp is not None and len(rp) and "rp" in rp:
             al = dict(zip(d.match, d.alliance)) if "alliance" in d else {}
             m = rp[[(mm, aa) in al.items() for mm, aa in zip(rp.match, rp.alliance)]]
-            r["avg_rp"] = m.rp_total_est.mean() if len(m) else None
-            r["avg_tips"] = m.tips.mean() if len(m) else None
+            r["avg_rp"] = m.rp.mean() if len(m) else None
+            r["avg_tips"] = m.tips.mean() if len(m) and "tips" in m else None
+            if "off_score" in m and m.off_score.notna().any():
+                r["avg_score"] = m.off_score.mean()
+        off_p = Path("data/scouting/official_results.csv")
+        if off_p.exists():
+            o = pd.read_csv(off_p)
+            o = pd.concat([o.rename(columns={"team1": "t", "rank1": "rk"}), o.rename(columns={"team2": "t", "rank2": "rk"})])
+            o = o[o.t.astype(str) == str(team)]
+            if len(o):
+                r["rank"] = o.sort_values("match", key=lambda x: x.map(_match_key)).rk.iloc[-1]
         if qual is not None and len(qual):
             q = qual[qual.team.astype(str) == str(team)]
             r["data_ok"] = q.grade.isin(["A", "B"]).mean() if len(q) else None
@@ -131,7 +142,7 @@ def _read_manual(ws, computed_headers, key_headers):
         return [], {}
     hdr = [c.value for c in ws[1]]
     idx = {h: i for i, h in enumerate(hdr) if h is not None}
-    manual = [h for h in hdr if h is not None and h not in computed_headers]
+    manual = [h for h in hdr if h is not None and h not in computed_headers and h not in RETIRED]
     if any(k not in idx for k in key_headers):
         return manual, {}
     keep = {}
@@ -218,7 +229,7 @@ def _colour(ws, th):
 
 PICKS_NOTE = ""
 PICK_COLS = [("Team", "team", "0"), ("Pick score", "pick_score", "0.0"), ("Role", "role", "@"), ("Matches", "matches", "0"),
-             ("Est points / match", "est_points", "0.0"), ("Points spread (sd)", "est_points_sd", "0.0"),
+             ("npOPR", "npopr", "0.0"), ("OPR", "opr", "0.0"), ("Est points / match (video)", "est_points", "0.0"), ("Points spread (sd)", "est_points_sd", "0.0"),
              ("Makes / match", "makes", "0.0"), ("Defense (s)", "defense_s", "0.0"), ("Cycle (s)", "cycle_s", "0.0"),
              ("Auto start vs us", "auto_clash", "@"), ("Shooting spot vs us", "shoot_overlap", "@"),
              ("Auto start x,y (in)", "auto_xy", "@"), ("Shoot from x,y (in)", "shoot_xy", "@"), ("Data OK ", "data_ok", "0%")]
@@ -247,7 +258,7 @@ def _picks_sheet(wb, sd, th):
     ws = _write_sheet(wb, "Picks", h, [f for _, _, f in PICK_COLS], rows, [(_team_key(r[0]),) for r in rows], manual, keep,
                       ["Team"], 1)
     global PICKS_NOTE
-    PICKS_NOTE = (f"Picks: partners for {_our_team()}, ranked. Pick score = est points/match + 10 x consistency - 8 if same "
+    PICKS_NOTE = (f"Picks: partners for {_our_team()}, ranked. Pick score = npOPR (official scores, no fouls; video estimate if no OPR yet) + 10 x consistency - 8 if same "
                   "auto start as us - 5 if same shooting spot + 5 if they defend. Auto starts are alliance-relative (blue "
                   "mirrored). Est points = 2 per make + share of alliance TIP points + 3 for leaving in auto. All from video: "
                   "check Data OK and the Match log before trusting a number.")
@@ -341,10 +352,11 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
             columns={"grade": "data_grade", "issues": "data_issues"}), how="left",
             left_on=["match", summ.team.astype(str)], right_on=["match", "team"], suffixes=("", "_q"))
         summ = summ.drop(columns=[c for c in summ.columns if c.endswith("_q") or c == "key_1"])
-    if len(summ) and len(rp) and "rp_total_est" in rp:
-        summ = summ.merge(rp[["match", "alliance", "bar_score", "tips", "rp_total_est"]].rename(
-            columns={"bar_score": "alliance_bar_score", "tips": "alliance_tips", "rp_total_est": "alliance_rp_est"}),
-            how="left", on=["match", "alliance"])
+    if len(summ) and len(rp) and "rp" in rp:
+        keep_c = [c for c in ("match", "alliance", "off_score", "tips", "balls_left_in_cells", "rp", "rp_source") if c in rp]
+        summ = summ.merge(rp[keep_c].rename(columns={"off_score": "alliance_score", "tips": "alliance_tips",
+                                                     "balls_left_in_cells": "alliance_balls_left", "rp": "alliance_rp"}),
+                          how="left", on=["match", "alliance"])
     log_cols = list(summ.columns) if len(summ) else ["match", "team"]
     log_h = ["Match", "Team"] + [c for c in log_cols if c not in ("match", "team")]
     src = ["match", "team"] + [c for c in log_cols if c not in ("match", "team")]

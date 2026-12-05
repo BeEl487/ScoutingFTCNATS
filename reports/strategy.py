@@ -11,7 +11,8 @@ Per team x match (data/scouting/all_strategy.csv):
    both alliances shoot from the camera side in the data)
   est_points       2 per make (pollen in cell) + share of the alliance's TIP points by share of alliance makes
                    + 3 if it left in auto (moved > 12 in)
-Per team (all_team_profile.csv): averages, consistency (sd of est_points), role, and a pick score for OUR_TEAM
+Per team (all_team_profile.csv): averages, consistency (sd of est_points), role, OPR / npOPR (no fouls) solved
+from the official results screens, and a pick score for OUR_TEAM
 (configs/biobuzz.yaml our_team) explained in the Picks tab.
 
 python -m reports.strategy
@@ -82,7 +83,26 @@ def team_match_rows(tr, shots, sess, rp):
     return pd.DataFrame(out)
 
 
-def profiles(tm, qual=None):
+def opr(off, ridge=1.0):
+    """Offensive power rating from official alliance scores (least squares: alliance score = sum of its two
+    teams' contributions; ridge keeps it stable with few matches). npOPR uses score minus FOUL points."""
+    if off is None or not len(off):
+        return pd.Series(dtype=float), pd.Series(dtype=float)
+    o = off.dropna(subset=["team1", "team2", "score"])
+    teams = sorted(set(o.team1.astype(int)) | set(o.team2.astype(int)))
+    ix = {t: i for i, t in enumerate(teams)}
+    A = np.zeros((len(o), len(teams)))
+    for k, (a, b) in enumerate(zip(o.team1.astype(int), o.team2.astype(int))):
+        A[k, ix[a]] = A[k, ix[b]] = 1
+    res = []
+    for y in (o.score.to_numpy(float), (o.score - o.foul.fillna(0)).to_numpy(float)):
+        mu = y.mean() / 2
+        x = np.linalg.solve(A.T @ A + ridge * np.eye(len(teams)), A.T @ (y - 2 * mu)) + mu
+        res.append(pd.Series(x, index=teams).round(1))
+    return res[0], res[1]
+
+
+def profiles(tm, qual=None, off=None):
     if not len(tm):
         return pd.DataFrame()
     ours = _our_team()
@@ -92,6 +112,10 @@ def profiles(tm, qual=None):
         makes=g.makes.mean().round(1), defense_s=g.defense_s.mean().round(1), cycle_s=g.cycle_s.median().round(1),
         shoot_x_in=g.shoot_x_in.median().round(0), shoot_y_in=g.shoot_y_in.median().round(0),
         auto_start_x_in=g.auto_start_x_in.median().round(0), auto_start_y_in=g.auto_start_y_in.median().round(0)))
+    o_all, o_np = opr(off)
+    if len(o_np):
+        p["npopr"] = o_np.reindex(p.index)
+        p["opr"] = o_all.reindex(p.index)
     p["role"] = np.where(p.defense_s > 25, np.where(p.makes >= 6, "scorer + defends", "defender"),
                          np.where(p.makes >= 6, "scorer", "support"))
     if qual is not None and len(qual):
@@ -103,7 +127,8 @@ def profiles(tm, qual=None):
         p["auto_clash"] = (d_auto < 24).map({True: "same start as us", False: "ok"})
         p["shoot_overlap"] = (d_shoot < 30).map({True: "same shooting spot", False: "different spot"})
         cons = 1 - (p.est_points_sd.fillna(p.est_points_sd.median()) / p.est_points.clip(lower=1)).clip(0, 1)
-        p["pick_score"] = (p.est_points + 10 * cons - 8 * (d_auto < 24) - 5 * (d_shoot < 30)
+        base_pts = p.npopr.fillna(p.est_points) if "npopr" in p else p.est_points
+        p["pick_score"] = (base_pts + 10 * cons - 8 * (d_auto < 24) - 5 * (d_shoot < 30)
                            + np.where(p.role.str.contains("defend"), 5, 0)).round(1)
         p.loc[ours, "pick_score"] = np.nan
     else:
@@ -119,7 +144,8 @@ def build(scouting_dir="data/scouting"):
         sess = pd.DataFrame()
     tm = team_match_rows(tr, shots, sess, rp) if len(tr) else pd.DataFrame()
     tm.to_csv(sd / "all_strategy.csv", index=False)
-    pr = profiles(tm, qual)
+    off = rd("official_results.csv")
+    pr = profiles(tm, qual, off)
     pr.to_csv(sd / "all_team_profile.csv")
     return tm, pr
 
