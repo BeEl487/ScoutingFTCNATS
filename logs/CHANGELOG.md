@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-05 23:30: track/events/metrics: analysis modules (tracker, identity, positions, events, metrics, analyze)
+- **What:** Added `track/tracker.py` (RobotTracker/BallTracker: CV Kalman + Hungarian, alliance gating, tracklet split at ambiguous crossings), `track/identity.py` (whole-match per-alliance assignment from OCR votes, appearance, overlap cannot-links, handoff must-links, manual tags), `metrics/positions.py`, `events/events.py`, `metrics/metrics.py`, `pipeline/analyze.py`, and `tests/test_analysis_*.py`.
+- **Why:** Pass 2 of the pipeline: raw tables to identity, positions, events, metrics (Parquet + CSV).
+- **Result / test:** 14 pytest tests on hand-built data pass (crossing no-swap, brief plate, constraint-resolved tracklet, intake->shot->make, no overlay, cancelled intake, empty tables, end to end). Not yet run on real or synthetic-clip data.
+- **Outputs (not in git):** none
+- **Next:** Integrate with runtime tables from `common.store`; tune thresholds on the synthetic clip and pilot footage.
+
 ## 2026-12-05 23:35: infra: Telegram bot for the project
 - **What:** Added `telegram_bot.bat` and `tools/start-telegram-claude.ps1`, which start Claude Code in this repo connected to a dedicated Scouting Telegram bot (`TELEGRAM_STATE_DIR=~/.claude/channels/telegram-scouting`, separate from the music and video bots). Added a "Telegram bot" section to `CLAUDE.md` on how to answer Telegram messages.
 - **Why:** The user wants to text the project from Telegram and get status back.

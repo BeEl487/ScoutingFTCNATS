@@ -52,6 +52,22 @@ repo root, e.g. `.venv/Scripts/python -m pipeline.cli run ...`. Owner = which bu
 | `tests/bench.py` | review | A/B: PyTorch FP32 vs TensorRT FP16 — speed and output agreement |
 | `tests/test_*.py` | each | pytest unit tests for own modules (CPU-only where possible) |
 
+## Streaming tracker interface (called by `pipeline/run_match.py` every frame)
+```python
+rt = RobotTracker(fps, gate_in=30.0, max_gap_s=1.0, ambig_in=22.0)
+# dets: wide frames only, robots with field coords; on non-wide frames call rt.update(frame, [])
+res = rt.update(frame:int, dets:list[dict(det_id:int, alliance:str, fx:float, fy:float, conf:float)])
+#   -> dict[det_id] = dict(tracklet, kf_fx, kf_fy, kf_vx, kf_vy)
+rows = rt.finalize()          # -> list of tracklets.parquet rows
+
+bt = BallTracker(fps, gate_px=90.0, max_gap=4)
+res = bt.update(frame:int, dets:list[dict(det_id:int, cx:float, cy:float, conf:float)])
+#   -> dict[det_id] = dict(track, kf_cx, kf_cy, kf_vx, kf_vy)
+bt.finalize()                 # -> list[dict(track, start_frame, end_frame, n_dets)] (not stored)
+```
+Sampling defaults in pass 1: embeddings every 3rd frame per robot detection; plate OCR every
+5th frame per robot detection; overlay OCR every 15 frames; crops every 15 frames per tracklet.
+
 ## Configs
 `configs/biobuzz.yaml` (game; PLACEHOLDER until manual arrives):
 ```yaml

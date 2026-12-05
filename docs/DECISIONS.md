@@ -12,7 +12,11 @@ Format:
 
 ---
 
-## D-05: Agents push to `main` after every change (2026-12-05)
+## D-06: Push after major changes, not every change (2026-12-05)
+**Decision:** Log every change in the changelog, but commit and push after each major change (working module, milestone, important fix, plan change). Subagents don't commit; their lead agent does.
+**Why:** The user asked for fewer pushes, just enough that GitHub stays up to date. Also avoids parallel agents fighting over the shared git index.
+
+## D-05: Agents push to `main` after every change (2026-12-05) — **Superseded by D-06**
 **Decision:** Every change is logged in `logs/CHANGELOG.md`, committed with only the agent's own files staged, and pushed to `origin/main` straight away.
 **Why:** The user wants GitHub to always be up to date, and several agents work in this folder at once. Small, frequent, explicitly staged commits keep them from overwriting each other.
 
