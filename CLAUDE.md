@@ -88,7 +88,8 @@ When a message arrives from Telegram:
 Only the bot session can use the Telegram `reply` tool. **Every other agent and script** (VS Code sessions, subagents, pipeline runs) messages the user with:
 
 ```bash
-.venv/Scripts/python tools/notify.py "short message"
+.venv/Scripts/python tools/notify.py "short message"          # Windows
+python3 tools/notify.py "short message"                         # WSL (stdlib only, finds the Windows token via /mnt/c)
 .venv/Scripts/python tools/notify.py "caption" --file path/to/review_clip.mp4   # attach a file, max 50 MB
 ```
 

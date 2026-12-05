@@ -17,6 +17,11 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:05: infra: notify.py works from WSL
+- **What:** `tools/notify.py` now finds the Windows token folder via `/mnt/c/Users/*` when run in WSL; CLAUDE.md documents `python3 tools/notify.py` for WSL.
+- **Why:** The user also runs Claude Code in WSL Ubuntu-22.04, where `Path.home()` is a different folder and the Windows `.venv` can't run.
+- **Result / test:** Ran from WSL Ubuntu-22.04, no error printed (message should have arrived).
+
 ## 2026-12-06 00:45: detect: bootstrap speed fix, first real-footage run (Q03), WSL Claude
 - **What:** `detect/bootstrap.py` background now samples 60 frames with ffmpeg seeks instead of decoding/piping the whole clip (7+ min -> 47 s; earlier version also held every frame in RAM, ~37 GB, which lagged the PC). Added `configs/broadcast_aus_nats_bottom.yaml` (score bar at bottom, e.g. Q03; the stream has two layouts). Started `pipeline.run_bootstrap` on `videos/matches/preview_Q03_rough.mp4` (Q3: red 19450+11506 vs blue 23636+18359), above-normal priority. Stopped the stale Q8 run and the synthetic YOLO training (PC lag). Installed Claude Code 2.1.337 in WSL Ubuntu-22.04 with `bypassPermissions` default (`~/.claude/settings.json` in WSL); WSL can't use the Windows `.venv`.
 - **Why:** User picked Q03 as the single test match; they'll watch the detection overlay before we run every match.

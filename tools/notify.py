@@ -4,7 +4,7 @@ Usage:
     python tools/notify.py "M1 finished: 412 frames, 24 fps. Review package in outputs/m1/"
     python tools/notify.py "Annotated clip" --file outputs/m1/annotated.mp4
 
-Works from any agent or script (no Claude session needed). Reads the bot token from
+Works from any agent or script (no Claude session needed), on Windows or in WSL (plain Python 3, stdlib only). Reads the bot token from
 ~/.claude/channels/telegram-scouting/.env and the recipients from access.json in the same
 folder; neither is in the repo. Exits 0 even if Telegram is unreachable (prints a warning),
 so a notification problem never breaks a pipeline run.
@@ -17,7 +17,20 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-STATE = Path.home() / ".claude" / "channels" / "telegram-scouting"
+def _find_state() -> Path:
+    """Windows home normally; from WSL, fall back to the Windows user's folder under /mnt/c."""
+    rel = Path(".claude") / "channels" / "telegram-scouting"
+    candidates = [Path.home() / rel]
+    users = Path("/mnt/c/Users")
+    if users.is_dir():
+        candidates += [u / rel for u in users.iterdir()]
+    for c in candidates:
+        if (c / ".env").exists():
+            return c
+    return candidates[0]
+
+
+STATE = _find_state()
 
 
 def _token() -> str:
