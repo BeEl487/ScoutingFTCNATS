@@ -21,3 +21,4 @@ outputs/
 
 # Secrets
 .env
+tools/cv2gui/

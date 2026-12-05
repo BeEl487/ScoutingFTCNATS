@@ -71,13 +71,13 @@ def _seed(gray, box, field_mask_h):
     return cv2.goodFeaturesToTrack(gray, 40, 0.01, 4, mask=m)
 
 
-def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclude=(), floor_px=None):
+def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclude=(), floor_px=None, hive_roi=None):
     """Detections (background-subtraction blobs) + per-robot optical flow.
     When a robot has no clean detection (covered, merged with another robot or a person) its slot moves
     with the optical flow of its own feature points instead of freezing."""
     rd = rd[(rd.x2 - rd.x1 >= MIN_W)].copy()
     rd["cx"], rd["gy"] = (rd.x1 + rd.x2) / 2, rd.y2 - (rd.y2 - rd.y1) * 0.15
-    rd = rd[[not in_any(cx, y, list(hives) + list(exclude)) for cx, y in zip(rd.cx, (rd.y1 + rd.y2) / 2)]]
+    rd = rd[[not in_any(cx, y, list(exclude)) for cx, y in zip(rd.cx, rd.y2)]]   # sign: judge by bottom edge
     if field_px is not None:   # robot = one ground point; it must be on the field (drops feet/people at the wall)
         if floor_px:   # hand-marked floor outline (calib.field_mask): trust it exactly
             poly = np.float32(floor_px).reshape(-1, 1, 2)
@@ -91,6 +91,7 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
         cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
     fmh = None
     slots, rows, nid, prev = [], [], 0, None
+    cur_hives = []
     for f in range(n_frames):
         gray = None
         if cap is not None:
@@ -110,6 +111,22 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
                     s.pts = None
         g = by.get(f)
         dets = [] if g is None else list(zip(g.cx, g.gy, g[["x1", "y1", "x2", "y2"]].to_numpy()))
+        # hives hang down over far-side robots: find them by colour and cut detection boxes at the hive's
+        # bottom edge, so a robot under/behind a hive isn't merged into one giant "hive" blob
+        if gray is not None and hive_roi is not None and f % 3 == 0:
+            from events.shots import find_hives
+            cur_hives = [h for h in find_hives(img, hive_roi)]
+        if dets and cur_hives:
+            nd = []
+            for cx, gy, b in dets:
+                x1, y1, x2, y2 = b
+                for hx, hy, hw, hh, _ in cur_hives:
+                    if x1 < hx + hw and x2 > hx and y1 < hy + hh:   # overlaps a hive
+                        y1 = max(y1, hy + hh)
+                if y2 - y1 >= 25:
+                    nb = np.array([x1, y1, x2, y2], float)
+                    nd.append(((x1 + x2) / 2, y2 - (y2 - y1) * 0.15, nb))
+            dets = nd
         used = set()
         if slots and dets:
             C = np.array([[np.hypot(s.x[0] - d[0], s.x[1] - d[1]) for d in dets] for s in slots])
@@ -323,8 +340,11 @@ def main():
     n = int(a.duration * fps)
     rd = pd.read_parquet(run / "robot_dets.parquet")
     bd = pd.read_parquet(run / "ball_dets.parquet")
-    tr = track(rd, fps, n, hive_mask_boxes(bc), a.video, a.start, bc["calibration"]["image_points"],
-               [tuple(b) for b in bc.get("static_exclude", [])], bc.get("floor_polygon"))
+    hb = hive_mask_boxes(bc)
+    hx0 = min(b[0] for b in hb) - 200; hx1 = max(b[0] + b[2] for b in hb) + 200; hy1 = max(b[1] + b[3] for b in hb) + 220
+    hive_roi = (hx0, 0, hx1 - hx0, hy1)
+    tr = track(rd, fps, n, hb, a.video, a.start, bc["calibration"]["image_points"],
+               [tuple(b) for b in bc.get("static_exclude", [])], bc.get("floor_polygon"), hive_roi)
     from events.shots import flight_mask, link, find_shots, stats
     cal0 = bc["calibration"]
     fmask = flight_mask((1080, 1920), cal0["image_points"], hive_mask_boxes(bc))

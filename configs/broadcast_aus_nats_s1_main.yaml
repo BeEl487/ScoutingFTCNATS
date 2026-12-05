@@ -13,4 +13,4 @@ robot_ground_frac: 0.85
 # Hive goals [x,y,w,h]: never count as robots.
 hive_boxes: [[915,95,180,190],[1095,80,180,190]]
 # Static things that are not robots [x,y,w,h]: BIOBUZZ sign + hive stand top.
-static_exclude: [[930,230,330,120]]
+static_exclude: [[960,240,300,70]]   # BIOBUZZ sign only (robot boxes whose bottom edge is inside are dropped)
