@@ -39,7 +39,7 @@ COMP_COLS = [
     ("NO_MOVEMENT matches", "no_move", "0"), ("Data OK", "data_ok", "0%"), ("Last match", "last_match", "@"),
 ]
 # computed columns that were renamed/removed: never carry them over as if they were typed by hand
-RETIRED = {"Makes", "Misses", "Avg RP (est)", "Est points / match", "alliance_bar_score", "alliance_rp_est"}
+RETIRED = {"Screenshots", "Makes", "Misses", "Avg RP (est)", "Est points / match", "alliance_bar_score", "alliance_rp_est"}
 COMP_MANUAL = ["Notes", "Pick rank", "Manual adjust"]
 LOG_MANUAL = ["Verified?", "Comment"]
 WIDE = {"Notes": 40, "Comment": 40}
@@ -285,6 +285,23 @@ def _colour_rows_from(ws, th, header_row):
         ws.conditional_formatting.add(rng, CellIsRule(operator=op_r, formula=[str(t["yellow"])], fill=RED))
 
 
+def _link_screens(ws, sd):
+    """Append a 'Screenshots' column whose cells link to data/scouting/screenshots/<match> (frames, auto paths,
+    shot map, official results screen)."""
+    root = (Path(sd) / "screenshots").resolve()
+    col = ws.max_column + 1
+    ws.cell(1, col).value = "Screenshots"; ws.cell(1, col).font = HEAD_FONT
+    ws.column_dimensions[get_column_letter(col)].width = 14
+    for r in range(2, ws.max_row + 1):
+        m = ws.cell(r, 1).value
+        d = root / str(m)
+        if m and d.exists():
+            win = str(d)
+            if win.startswith("/mnt/"):   # WSL path -> Windows path for Excel
+                win = win[5].upper() + ":" + win[6:].replace("/", "\\")
+            c = ws.cell(r, col); c.value = "open"; c.hyperlink = win; c.style = "Hyperlink"
+
+
 def _key_sheet(wb, th):
     if "Key" in wb.sheetnames:
         del wb["Key"]
@@ -372,6 +389,7 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
         data, keys = [], []
     fm = ["@", "0"] + ["General"] * (len(log_h) - 2)
     ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
+    _link_screens(ws_l, sd)
     _colour(ws_l, th)
     _picks_sheet(wb, sd, th)
     _key_sheet(wb, th)
