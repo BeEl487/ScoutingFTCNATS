@@ -13,6 +13,13 @@ Entry format:
 - **Next:** anything left for the next agent
 ```
 
+## 2026-12-06 07:15: overnight wrap-up
+- **What:** no code changes since 05:45. Workbook checked: tabs Sheet1, Competition, Picks, Match log, Autos, Key; xl/media 97 (user's 13 photos kept). Sent the user 11258's Auto 1 image + Q08 auto clip (data/scouting/checks/) on request. Morning summary sent on Telegram.
+- **Why:** user back online 7:30-8:00.
+- **Result / test:** 21/21 clipped matches processed (Q01 excluded by user), official results for 24 matches.
+- **Outputs (not in git):** OneDrive Scouting data.xlsx, data/scouting/screenshots/, data/scouting/checks/
+
+
 ## 2026-12-06 04:50: batch: all 21 matches re-run with final code; calibrated makes; quality thresholds; workbook merged
 - **What:** pipeline.overnight --force --reuse-dets --jobs 3 (21/21 OK in 23 min, incl. previously failed Q06-Q10, Q15). configs/biobuzz.yaml balls_per_tip 3.5. reports/match_quality.py: expected balls = 3.5 x TIPs + balls left (official HIVE), calibrated_makes per team = expected x share of alliance makes, under/overcount flags (< 0.5x / > 2x + 4), uncredited shots as a note, thresholds seen < 30%, raw off-field > 20%, leave window to 38 s. reports/competition_sheet.py: "Calibrated makes / match" column. tools/colour_clf.py: learned red/blue from colour histograms (dead end: held-out 22-75%).
 - **Why:** consistent data for every match; publish counts that agree with official scores; grades were too harsh (67/84 C).

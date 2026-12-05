@@ -29,6 +29,7 @@ Facts from the user: our team **11143**; 1 point per ball, a completed hive = +2
 - 04:50: regression fixed (plate cap). All 21 matches re-run OK; tracking vs labels 69% identity / 49% within 80 px / 70 px median. Official results for 24 matches; TIPs consistent 42/42; calibrated makes (3.5 balls/TIP). Workbook merged incl. Picks. Grades A29 B34 C21.
 - 05:00: bumper-strip colour test (tools/bumper_probe.py): 53-58% right vs labels = no signal at broadcast distance; colour stays low weight. To check with the user: in some matches (e.g. Q18) all four auto starts are on the camera side - real layout, or do cameras A/B have different field orientation in calibration?
 - 05:45: Match log has a Screenshots link per row; Excel merge now cleans up an Excel it left running (it had locked the stats copy). Workbook re-merged, photos kept.
+- 07:15 wrap-up: workbook verified, morning summary sent. Decisions asked of the user: (1) auto start sides / camera field orientation, (2) more mouse-follow passes, (3) whether to cut clips for Q11-Q14.
 - Next (morning): blue/red colour unsolved (video colour unreliable); more mouse labels would let identity tuning generalise; Q11-Q14 have official results but no clips.
 - Old next: fix regression above; full --force --reuse-dets re-run of all matches; balls-per-TIP from official HIVE points; merge tabs into OneDrive workbook; scan VOD for Q11-Q14/Q27+ results.
 
