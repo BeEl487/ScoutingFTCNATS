@@ -5,6 +5,12 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 07:35: ingest: live-stream follower (ingest/live_follow.py)
+- **What:** new `ingest/live_follow.py` + `tests/test_live_follow.py`. yt-dlp|ffmpeg records 60 s segments into videos/live/ (retry with backoff, stall watchdog, never raises, gaps logged), clock OCR per segment (reuses ingest.split_vod), match detection via cluster_matches, cut to videos/matches/<id>.mp4 + data/matches/<id>/match_meta.json (+ matches.csv upsert), then `pipeline.overnight --only <id>` in a worker thread and tools/notify.py (auto_paths.png + 45 s preview). State in videos/live/state.json (each match processed once).
+- **Why:** follow the real livestream and scout matches as they finish.
+- **Result / test:** 3 unit tests pass. Offline with `--file videos/matches/Q10.mp4` as fake live source: match detected, label read as Q10, cut 172 s, coverage 100%; with `--sim-gap 20:25` (dropped first segment) gap logged, 113 s clip still cut. Analysis and notify paths NOT run end-to-end (used --no-analyze --no-notify); no real URL tried.
+- **Next:** try on the real URL; Field 2 matches (full-screen clock) are skipped; `--cookies` if YouTube asks for sign-in.
+
 ## 2026-12-06 reports: Overview tab (all teams, one page, colour-coded)
 - reports/competition_sheet.py: new "Overview" tab (team, name, rank, total shoot time, accuracy, shots/makes, avg makes+shots+shoot time per match, per-session shoot time, calibrated makes, auto shots/makes, auto route/end zone/variety from autos_sheet path clustering (no PNGs rendered), score, RP, data OK, manual Notes kept). configs/thresholds.yaml: new keys for total shoot time, avg makes/shots/shoot time, auto makes.
 - Tested on temp copy %TEMP%/overview_test.xlsx (39 teams, 15 colour rules); test_autos_sheet + test_reports pass. OneDrive workbook NOT touched; tools/excel_merge_tabs.ps1 writes straight to it and its default Tabs list lacks "Overview" (pass -Tabs to include it).
