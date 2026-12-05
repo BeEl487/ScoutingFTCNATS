@@ -5,6 +5,9 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: match preview (reports/match_preview.py)
+- New `python -m reports.match_preview [--xlsx X] [--scouting-dir D] [--team 11143] [--include-played] [--watch SECONDS]` + `tests/test_match_preview.py`. Reads data/scouting/our_schedule.csv (match,red1,red2,blue1,blue2; template inferred from official_results.csv if missing), builds an `Upcoming` tab (colour coded via configs/thresholds.yaml) and data/scouting/previews/<match>.md|png with OPR/npOPR, accuracy, shoot times, cycle, defence tendency, zone, auto routes, data grade, threat + counter per team. Re-reads all_*.csv every run; --watch re-runs when all_shots.csv changes. competition_sheet.py not modified. Auto points show ~0 unless points.ball_auto is set in configs/biobuzz.yaml.
+
 ## 2026-12-06 reports: qualification rank Monte Carlo (reports/simulate_rank.py)
 - New `reports/simulate_rank.py` (`python -m reports.simulate_rank --sims 3000`): simulates the unplayed qual matches (24 of 63 have official results; Q11/Q13 treated as unplayed) on random schedules (ftcscout unreachable, schedule fetch timed out), team strength = ridge OPR with uncertainty, noise = 8-fold CV residual sd (37 pts), RP = win 3 / tie 1 + logistic bonus RPs, rank = avg RP then avg score. Output `data/scouting/sim_rankings.csv` (git-ignored): exp rank, P(top 1/4/8/10), exp RP. Random-schedule assumption and tiny sample (48 alliances) make this rough.
 
