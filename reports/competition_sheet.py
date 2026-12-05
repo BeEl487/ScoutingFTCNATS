@@ -167,6 +167,60 @@ def _write_sheet(wb, name, headers, fmts, data_rows, keys, manual, keep, key_hea
     return ws
 
 
+GREEN, YELLOW, RED = (PatternFill("solid", fgColor=c, bgColor=c) for c in ("C6EFCE", "FFEB9C", "FFC7CE"))
+
+
+def _thresholds(path="configs/thresholds.yaml"):
+    import yaml
+    p = Path(path)
+    return yaml.safe_load(open(p)) if p.exists() else {}
+
+
+def _colour(ws, th):
+    """Conditional formatting (survives the Excel tab copy, recolours live if the user edits values)."""
+    from openpyxl.formatting.rule import CellIsRule, FormulaRule
+    for j, c in enumerate(ws[1], 1):
+        t = th.get(c.value)
+        if not t or ws.max_row < 2:
+            continue
+        L = get_column_letter(j); rng = f"{L}2:{L}{ws.max_row}"
+        if t["dir"] == "flag":
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'OR({L}2=TRUE,{L}2="True",{L}2="TRUE")'], fill=RED))
+            ws.conditional_formatting.add(rng, FormulaRule(formula=[f'OR({L}2=FALSE,{L}2="False",{L}2="FALSE")'], fill=GREEN))
+            continue
+        g, y = t["green"], t["yellow"]
+        blank = FormulaRule(formula=[f'ISBLANK({L}2)'], stopIfTrue=True)
+        ws.conditional_formatting.add(rng, blank)
+        if t["dir"] == "high":
+            ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThanOrEqual", formula=[str(g)], fill=GREEN, stopIfTrue=True))
+            ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThanOrEqual", formula=[str(y)], fill=YELLOW, stopIfTrue=True))
+            ws.conditional_formatting.add(rng, CellIsRule(operator="lessThan", formula=[str(y)], fill=RED))
+        else:
+            ws.conditional_formatting.add(rng, CellIsRule(operator="lessThanOrEqual", formula=[str(g)], fill=GREEN, stopIfTrue=True))
+            ws.conditional_formatting.add(rng, CellIsRule(operator="lessThanOrEqual", formula=[str(y)], fill=YELLOW, stopIfTrue=True))
+            ws.conditional_formatting.add(rng, CellIsRule(operator="greaterThan", formula=[str(y)], fill=RED))
+
+
+def _key_sheet(wb, th):
+    if "Key" in wb.sheetnames:
+        del wb["Key"]
+    ws = wb.create_sheet("Key")
+    ws.append(["Column", "Better when", "Green", "Yellow", "Red"])
+    for c in ws[1]:
+        c.font = HEAD_FONT
+    for k, t in th.items():
+        if t["dir"] == "flag":
+            ws.append([k, "False", "False", "", "True (robot never moved)"]); continue
+        hi = t["dir"] == "high"
+        ws.append([k, "higher" if hi else "lower", (">= " if hi else "<= ") + str(t["green"]),
+                   (">= " if hi else "<= ") + str(t["yellow"]), ("< " if hi else "> ") + str(t["yellow"])])
+        ws.cell(ws.max_row, 3).fill = GREEN; ws.cell(ws.max_row, 4).fill = YELLOW; ws.cell(ws.max_row, 5).fill = RED
+    ws.append([]); ws.append(["Thresholds live in configs/thresholds.yaml. Raw data: data/scouting/*.csv and data/matches/<match>_full/export/. This workbook is only a view."])
+    ws.column_dimensions["A"].width = 30
+    for L in "BCDE":
+        ws.column_dimensions[L].width = 16
+
+
 def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     sd = Path(scouting_dir)
     xlsx_path = Path(xlsx_path) if xlsx_path else default_xlsx(sd)
@@ -185,8 +239,10 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     manual, keep = _read_manual(wb[COMP] if COMP in wb.sheetnames else None, set(comp_h), ["Team"])
     manual += [h for h in COMP_MANUAL if h not in manual]
     rows = competition_rows(summ, shots, sess)
-    _write_sheet(wb, COMP, comp_h, [f for _, _, f in COMP_COLS], [[r.get(k) for _, k, _ in COMP_COLS] for r in rows],
-                 [(_team_key(r["team"]),) for r in rows], manual, keep, ["Team"], 0)
+    th = _thresholds()
+    ws_c = _write_sheet(wb, COMP, comp_h, [f for _, _, f in COMP_COLS], [[r.get(k) for _, k, _ in COMP_COLS] for r in rows],
+                        [(_team_key(r["team"]),) for r in rows], manual, keep, ["Team"], 0)
+    _colour(ws_c, th)
 
     # Match log
     log_cols = list(summ.columns) if len(summ) else ["match", "team"]
@@ -201,7 +257,9 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     else:
         data, keys = [], []
     fm = ["@", "0"] + ["General"] * (len(log_h) - 2)
-    _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
+    ws_l = _write_sheet(wb, LOG, log_h, fm, data, keys, manual, keep, ["Match", "Team"], 1)
+    _colour(ws_l, th)
+    _key_sheet(wb, th)
 
     if fresh and "Sheet" in wb.sheetnames and len(wb.sheetnames) > 2:
         del wb["Sheet"]

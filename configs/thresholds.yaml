@@ -1,0 +1,26 @@
+# Colour thresholds for the Excel view (green = good, yellow = ok, red = weak). Edit freely, then re-run
+# `python -m reports.competition_sheet`. dir: high = bigger is better, low = smaller is better.
+# Keys are column headers in the Competition / Match log tabs. First guesses, tune after more matches.
+Accuracy:                       {dir: high, green: 0.70, yellow: 0.45}
+Avg shots:                      {dir: high, green: 12,   yellow: 6}
+Total shots:                    {dir: high, green: 30,   yellow: 12}
+Makes:                          {dir: high, green: 20,   yellow: 8}
+Avg auto shots:                 {dir: high, green: 3,    yellow: 1}
+Avg auto dist (in):             {dir: high, green: 60,   yellow: 24}
+Avg teleop dist (in):           {dir: high, green: 1500, yellow: 600}
+Avg still before shot (s):      {dir: low,  green: 1.0,  yellow: 2.5}
+Avg spin-up (s):                {dir: low,  green: 0.8,  yellow: 1.8}
+Avg burst (s):                  {dir: low,  green: 1.0,  yellow: 2.5}
+Avg total shooting time (s):    {dir: low,  green: 3.0,  yellow: 6.0}
+Balls / session:                {dir: high, green: 3,    yellow: 2}
+NO_MOVEMENT matches:            {dir: low,  green: 0,    yellow: 0}
+# Match log columns (per match)
+shots:                          {dir: high, green: 12,   yellow: 6}
+makes:                          {dir: high, green: 8,    yellow: 3}
+auto_shots:                     {dir: high, green: 3,    yellow: 1}
+dist_auto_in:                   {dir: high, green: 60,   yellow: 24}
+dist_teleop_in:                 {dir: high, green: 1500, yellow: 600}
+spinup_avg_s:                   {dir: low,  green: 0.8,  yellow: 1.8}
+burst_avg_s:                    {dir: low,  green: 1.0,  yellow: 2.5}
+shoot_total_avg_s:              {dir: low,  green: 3.0,  yellow: 6.0}
+NO_MOVEMENT:                    {dir: flag}

@@ -3,7 +3,7 @@
 param(
   [string]$Src = "$env:USERPROFILE\OneDrive - Barker College\Scouting data - auto stats.xlsx",
   [string]$Dst = "$env:USERPROFILE\OneDrive - Barker College\Scouting data.xlsx",
-  [string[]]$Tabs = @("Competition", "Match log", "Autos")
+  [string[]]$Tabs = @("Competition", "Match log", "Autos", "Key")
 )
 $xl = New-Object -ComObject Excel.Application
 $xl.DisplayAlerts = $false; $xl.Visible = $false
