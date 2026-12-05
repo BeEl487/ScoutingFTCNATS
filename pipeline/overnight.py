@@ -113,12 +113,15 @@ def main():
     ap.add_argument("--jobs", type=int, default=2, help="matches in parallel")
     ap.add_argument("--ocr-every", type=int, default=3, help="plate OCR every N frames (track.slots default 6)")
     ap.add_argument("--force", action="store_true", help="re-run matches already exported")
+    ap.add_argument("--reuse-dets", action="store_true", help="skip detection when robot/ball detections exist (re-track only)")
     ap.add_argument("--dry", action="store_true", help="print the plan only")
     ap.add_argument("--no-excel", action="store_true")
     ap.add_argument("--no-notify", action="store_true")
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--worker")
     a = ap.parse_args()
+    if a.reuse_dets:
+        import os; os.environ["SCOUT_REUSE_DETS"] = "1"
     below_normal()
     if a.worker:
         return worker(a.worker)

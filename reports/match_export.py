@@ -64,6 +64,23 @@ def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, fiel
     t["alliance"] = t.team.map(alliance)
     t["state"] = np.where(t.seen, "seen", np.where(t.get("flow", False), "motion", "estimated"))
     t = t.sort_values(["team", "frame"])
+    # every team gets a row for every frame: gaps (no slot carried this team) are interpolated, ends held
+    known = [tm for tm in alliance if (t.team == tm).any()]
+    if known:
+        fr_all = np.arange(int(t.frame.min()), int(t.frame.max()) + 1)
+        parts = []
+        for tm in known:
+            d = t[t.team == tm].drop_duplicates("frame").set_index("frame").reindex(fr_all)
+            gap = d.fx_raw.isna()
+            for c in ("fx_raw", "fy_raw", "x", "y"):
+                d[c] = d[c].interpolate(limit_direction="both")
+            d["team"] = tm; d["seen"] = d.seen.fillna(False).astype(bool)
+            d["state"] = np.where(gap, "estimated", d.state)
+            d["match"], d["alliance"] = match_id, alliance.get(tm)
+            d["clip_t"] = (start + d.index / fps).round(3); d["match_t"] = (d.clip_t - match_start).round(3)
+            d["period"] = period(d.match_t.to_numpy())
+            parts.append(d.reset_index().rename(columns={"index": "frame"}))
+        t = pd.concat(parts + [t[~t.team.isin(known)]], ignore_index=True).sort_values(["team", "frame"])
     if "team_conf" not in t:
         t["team_conf"] = np.nan
     t["field_x_in"] = t["field_y_in"] = np.nan; t["rejected"] = False

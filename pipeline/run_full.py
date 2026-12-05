@@ -40,8 +40,12 @@ def run(mid, render=False, cfg=None):
     py = sys.executable
     t0 = time.time()
     common = ["--video", f"videos/matches/{mid}.mp4", "--broadcast", cfg, "--start", f"{start}", "--duration", f"{MATCH_S + 1}"]
-    subprocess.run([py, "-m", "pipeline.quick_preview", "--out", str(out), "--meta", str(out / "match_meta.json"),
-                    "--no-render", *common], check=True)
+    import os
+    if os.environ.get("SCOUT_REUSE_DETS") and (out / "robot_dets.parquet").exists() and (out / "ball_dets.parquet").exists():
+        print(f"{mid}: reusing detections", flush=True)   # tracking/identity/shots re-run only
+    else:
+        subprocess.run([py, "-m", "pipeline.quick_preview", "--out", str(out), "--meta", str(out / "match_meta.json"),
+                        "--no-render", *common], check=True)
     subprocess.run([py, "-m", "track.slots", "--run", str(out), *common] + ([] if render else ["--no-render"]), check=True)
     print(f"{mid}: camera {camera(mid)} done in {time.time() - t0:.0f}s", flush=True)
 

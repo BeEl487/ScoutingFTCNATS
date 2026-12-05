@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
-P = dict(w_app=4.0, app_iters=2, close_px=120, close_min_s=0.3, gap_break_s=1.5, w_plate=1.0, plate_cap=8.0, w_col=2.0, w_keep=4.0,
+P = dict(w_app=0.0, app_iters=2, close_px=120, close_min_s=0.3, gap_break_s=1.5, w_plate=1.0, plate_cap=8.0, w_col=1.0, w_keep=4.0,
          w_prox=3.0, prox_px=150.0)
 
 

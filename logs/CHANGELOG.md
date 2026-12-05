@@ -13,6 +13,13 @@ Entry format:
 - **Next:** anything left for the next agent
 ```
 
+## 2026-12-06 01:30: overnight: scoring from the manual, time-segmented identity, quality/RP/Picks, screenshots
+- **What:** configs/biobuzz.yaml points + RP rules from the BIOBUZZ manual (TIP 20, cell 2, leave 3, park 5; RP win 3/tie 1, Swarm >= 16, Pollinator 4/7 TIPs). events/shots.py: score-bar steps are TIPs (each implies a make), +3/+5 are leave/park, not balls; skip cross-check when the bar is unreadable. pipeline/overnight.py: top-layout score-bar boxes. track/seg_identity.py (new): identity per time segment of each slot (plates + alliance colour + continuity), replaces one-team-per-slot. track/slots.py: fuzzy plate matching (match_plate: unique substrings, edit distance <= 2 with margin), better OCR crop, plate reads/appearance/raw tracks saved, near-wall floor tolerance -40 px below y=700. reports/match_export.py: every team has a position every frame (gaps interpolated = estimated), plausible_path (median smooth, max 110 in/s, inside walls; raw kept as fx_raw/fy_raw). reports/match_quality.py (new): all_rp.csv + all_quality.csv (grade A/B/C + issues). reports/strategy.py (new): defense time, cycle time, shooting spot, auto start, est points, Picks ranking for our_team 11143. reports/competition_sheet.py: Makes (in)/Misses (out)/Guessed makes/Avg RP/TIPs/Data OK columns, Picks tab, grade colours, Key notes. reports/screenshots.py (new). tools/eval_tracking.py, tools/tune_identity.py, tools/app_offline.py, tools/ocr_probe.py (new). pipeline: --reuse-dets.
+- **Why:** user asked overnight for accurate, plausible data, RP, ball accuracy, strategy/picks, screenshots; mouse-follow labels showed tracking IDs were wrong most of the time.
+- **Result / test:** vs the user's 8 mouse-follow passes: identity correct 31% -> 58% (segmented) -> 64% (tuned), within 80 px 18% -> 43%. Appearance histograms did not help (off). Fuzzy plates on Q02: 171 -> 297 reads, team 30781 now read (plate OCRs as 38731). Top-layout score bar reads correctly (Q08 60 s: 16/8).
+- **Outputs (not in git):** data/scouting/all_rp.csv, all_quality.csv, all_strategy.csv, all_team_profile.csv, data/scouting/screenshots/<match>/, data/labels/eval_*.csv
+
+
 Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `review`, `reports`, `infra`, `test`.
 
 ---

@@ -81,7 +81,8 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
     if field_px is not None:   # robot = one ground point; it must be on the field (drops feet/people at the wall)
         if floor_px:   # hand-marked floor outline (calib.field_mask): trust it exactly
             poly = np.float32(floor_px).reshape(-1, 1, 2)
-            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > -5 for x, y in zip(rd.cx, rd.gy)]]
+            # near the camera a robot hides the wall line, so its ground point sits just below the drawn edge
+            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-40 if y > 700 else -5) for x, y in zip(rd.cx, rd.gy)]]
         else:
             poly = np.float32(field_px).reshape(-1, 1, 2)
             rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-80 if y > 700 else -20) for x, y in zip(rd.cx, rd.gy)]]
@@ -174,6 +175,37 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
     return pd.DataFrame(rows)
 
 
+def _lev(a, b):
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def match_plate(txt, teams):
+    """OCR text -> one of this match's 4 teams, or None. Only 4 candidates, so partial/misread plates are fine
+    when unambiguous: a >=3-digit piece found in exactly one team number, a read containing a team number,
+    or a 4+ digit read within edit distance 2 of one team and >= 2 further from all others
+    (Q02: plate 30781 is read as '38731' over and over)."""
+    if len(txt) < 3:
+        return None
+    ts = [str(t) for t in teams]
+    hit = [t for t in ts if t in txt]                    # e.g. '423334' contains 23334
+    if len(hit) == 1:
+        return teams[ts.index(hit[0])]
+    sub = [t for t in ts if txt in t]                    # e.g. '0405' in 30405
+    if len(sub) == 1:
+        return teams[ts.index(sub[0])]
+    if len(txt) >= 4:
+        d = sorted((_lev(txt, t), i) for i, t in enumerate(ts))
+        if d[0][0] <= (2 if len(txt) >= 5 else 1) and (len(d) < 2 or d[1][0] >= d[0][0] + 2):
+            return teams[d[0][1]]
+    return None
+
+
 def appearance(img, box):
     """Colour fingerprint of a robot: HSV histogram (8 hue x 4 sat x 4 val) of the box's inner 70%, L1-normalised."""
     x1, y1, x2, y2 = [int(v) for v in box]
@@ -220,15 +252,14 @@ def read_plates(video, start, n, tr, fps, teams, fmask=None, hive_roi=None, scor
             crop = img[max(0, y1 - 10):y2 + 10, max(0, x1 - 10):x2 + 10]
             if crop.size == 0:
                 continue
-            crop = cv2.resize(crop, None, fx=2, fy=2)
-            for _, txt, conf in rd.readtext(crop, allowlist="0123456789"):
-                if conf > 0.3 and len(txt) >= 4:
-                    for t in teams:
-                        if str(t) == txt or (len(txt) == 4 and str(t).endswith(txt)):
-                            votes.setdefault(int(r.slot), {}).setdefault(t, 0)
-                            votes[int(r.slot)][t] += conf
-                            if reads_out is not None:
-                                reads_out.append((f, int(r.slot), t, float(conf)))
+            crop = cv2.resize(crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
+            for _, txt, conf in rd.readtext(crop, allowlist="0123456789", text_threshold=0.5, low_text=0.3):
+                t = match_plate(txt, teams) if conf > 0.15 else None
+                if t is not None:
+                    votes.setdefault(int(r.slot), {}).setdefault(t, 0)
+                    votes[int(r.slot)][t] += conf
+                    if reads_out is not None:
+                        reads_out.append((f, int(r.slot), t, float(conf)))
     return votes, balls, hives_f
 
 
