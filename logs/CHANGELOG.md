@@ -17,6 +17,19 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-05 23:50: infra: Telegram notifications for all agents
+- **What:** Added `tools/notify.py` (sends a message or file to the user via @FTCScouting_bot; reads token and recipients from `~/.claude/channels/telegram-scouting/`, never fails the caller). Added a "Messaging the user on Telegram" section to `CLAUDE.md` with when to notify (milestone ready, long job done/failed, blocked, major push) and when not to. Bot also set to start at Windows login via a Startup shortcut (outside the repo).
+- **Why:** The user wants agents to message them when work finishes, not only answer when asked.
+- **Result / test:** Test message sent via notify.py, exit 0.
+- **Next:** Agents call notify.py at milestones.
+
+## 2026-12-05 23:30: test: Synthetic match generator (test clip, ground truth, YOLO train set)
+- **What:** Added `tests/synth/synth.py` (simulation + renderer + CLI) and `tests/test_synth.py`. Simulates 4 robots (16091, 23567 red; 8565, 19237 blue) with distinct looks and rear number plates, balls (intake up to 3, parabolic shots, makes/misses, respawn), occlusions, camera shake, lighting, noise, broadcast overlay (clock, scores with 1 s delay), and camera cuts (zoom close-up / graphic card). Writes `data/synth/test/*` (clip.mp4, gt_*.csv, gt_meta.json, broadcast.yaml, match_meta.json, reference.png) and a YOLO dataset `data/synth/train/` (20 independent sims, different seeds/appearances/lighting/homography jitter, 85/15 split by sim).
+- **Why:** No real footage yet; the whole pipeline needs end-to-end data with known ground truth.
+- **Result / test:** `pytest tests/test_synth.py` passes (3 tests). Full run (60 s, 800 train frames) takes about a minute. Previews viewed: field, robots, overlay and plates legible. Installed opencv-python, pyyaml, pandas, pytest into .venv (were missing).
+- **Outputs (not in git):** `data/synth/test/`, `data/synth/train/`, `data/synth/preview/*.png`
+- **Next:** Run `python -m tests.synth.synth --out data/synth --seed 0 --duration 60 --fps 30 --train-frames 800`; train detector on `data/synth/train/data.yaml`; eval vs GT. Notes: gt_balls.h = ball-centre height; px,py use per-frame shaken H; robot_ground_frac in broadcast.yaml is the measured value for synthetic robots; cut_intervals inclusive; h264_nvenc probe failed here so libx264 was used (auto-fallback).
+
 ## 2026-12-05 23:40: infra: Telegram bot live (@FTCScouting_bot)
 - **What:** Bot created by the user (t.me/FTCScouting_bot). Token saved to `~/.claude/channels/telegram-scouting/.env` (outside the repo, never commit). Launched `telegram_bot.bat`.
 - **Why:** Finishes the Telegram setup from the previous entry.
