@@ -22,6 +22,7 @@ def main():
     ap.add_argument("--game", default="configs/biobuzz.yaml")
     ap.add_argument("--start", type=float, default=0.0)
     ap.add_argument("--duration", type=float, default=30.0)
+    ap.add_argument("--no-render", action="store_true", help="skip the old review video (track.slots renders its own)")
     a = ap.parse_args()
     game, bc = load_yaml(a.game), load_yaml(a.broadcast)
     meta = json.load(open(a.meta))
@@ -33,6 +34,8 @@ def main():
     run_match(a.video, a.out, game, bc, meta, weights=None,
               opts=dict(start=a.start, duration=a.duration, ocr=False, embed=False))
     print(f"pass1+analysis {time.time() - t0:.0f}s", flush=True)
+    if a.no_render:
+        return
     from review_ui.render import render_review
     from review_ui.summary import write_summary
     render_review(a.video, a.out, game, bc, start=a.start, duration=a.duration)

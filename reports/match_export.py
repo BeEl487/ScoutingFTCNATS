@@ -1,0 +1,111 @@
+"""Per-match raw scouting export + event-wide workbook.
+
+Per match (data/matches/<run>/export/):
+  robot_track.csv    every frame x robot: match time, period, field x/y (in), seen/motion/estimated, speed
+  auto_paths.csv     robot_track during AUTO only;  auto_paths.png  paths drawn on the BioBuzz field
+  shots.csv          each shot: team, match time, period, shooter field x/y, still time before release, made
+  robot_summary.csv  per team: distance per period, shots/makes, median still time, NO_MOVEMENT flag
+Event-wide (data/scouting/): all_<table>.csv (one row set per match, re-runs replace that match) and
+scouting.xlsx with one sheet per table.
+
+Periods use the clock model from ingest/split_vod: auto 0-30 s, transition 30-38 s, teleop 38-158 s
+(match time = clip time - match_start_in_clip_s).
+"""
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+
+AUTO_S, TRANS_S, MATCH_S = 30.0, 38.0, 158.0
+NO_MOVE_IN = 12.0     # a robot whose field position never strays > this from its start is flagged
+
+
+def period(mt):
+    return np.select([mt < 0, mt < AUTO_S, mt < TRANS_S, mt <= MATCH_S], ["pre", "auto", "transition", "teleop"], "post")
+
+
+def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, field_img):
+    run = Path(run); out = run / "export"; out.mkdir(exist_ok=True)
+    g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
+    t = tr.drop(columns=[c for c in ("box",) if c in tr]).copy()
+    t["match"] = match_id
+    t["field_x_in"], t["field_y_in"] = np.clip(g[:, 0], 0, 144).round(1), np.clip(g[:, 1], 0, 144).round(1)
+    t["clip_t"] = (start + t.frame / fps).round(3)
+    t["match_t"] = (t.clip_t - match_start).round(3)
+    t["period"] = period(t.match_t.to_numpy())
+    t["alliance"] = t.team.map(alliance)
+    t["state"] = np.where(t.seen, "seen", np.where(t.get("flow", False), "motion", "estimated"))
+    t = t.sort_values(["team", "frame"])
+    w = max(5, int(fps / 2))
+    t["speed_in_s"] = (t.groupby("team")[["field_x_in", "field_y_in"]].diff(w).pow(2).sum(axis=1) ** .5 / (w / fps)).round(1)
+    cols = ["match", "team", "alliance", "frame", "clip_t", "match_t", "period", "field_x_in", "field_y_in",
+            "speed_in_s", "state", "x", "y"]
+    t = t[cols].rename(columns={"x": "img_x", "y": "img_y"})
+    t.to_csv(out / "robot_track.csv", index=False)
+    auto = t[t.period == "auto"]; auto.to_csv(out / "auto_paths.csv", index=False)
+
+    # shots with field positions
+    if shots is not None and len(shots):
+        s = shots.drop(columns=[c for c in ("path",) if c in shots]).copy()
+        s["match"] = match_id
+        s["clip_t"] = (start + s.f_start / fps).round(3); s["match_t"] = (s.clip_t - match_start).round(3)
+        s["period"] = period(s.match_t.to_numpy()); s["alliance"] = s.team.map(alliance)
+        pos = t.set_index(["team", "frame"])[["field_x_in", "field_y_in"]]
+        s["shooter_x_in"] = [pos.loc[(tm, f)].field_x_in if (tm, f) in pos.index else np.nan for tm, f in zip(s.team, s.f_start)]
+        s["shooter_y_in"] = [pos.loc[(tm, f)].field_y_in if (tm, f) in pos.index else np.nan for tm, f in zip(s.team, s.f_start)]
+        s = s[["match", "team", "alliance", "clip_t", "match_t", "period", "shooter_x_in", "shooter_y_in", "still_s", "made"]]
+    else:
+        s = pd.DataFrame(columns=["match", "team", "alliance", "clip_t", "match_t", "period", "shooter_x_in", "shooter_y_in", "still_s", "made"])
+    s.to_csv(out / "shots.csv", index=False)
+
+    # per-team summary + broken-robot flag
+    rows = []
+    for team, d in t[t.period.isin(["auto", "transition", "teleop"])].groupby("team"):
+        step = np.hypot(d.field_x_in.diff(), d.field_y_in.diff()).fillna(0)
+        step[step > 20] = 0  # ignore re-acquire jumps
+        spread = np.hypot(d.field_x_in - d.field_x_in.iloc[0], d.field_y_in - d.field_y_in.iloc[0]).max()
+        ss = s[s.team == team]
+        rows.append(dict(match=match_id, team=team, alliance=alliance.get(team),
+                         seconds_covered=round(len(d) / fps, 1),
+                         dist_auto_in=round(step[d.period == "auto"].sum()), dist_teleop_in=round(step[d.period == "teleop"].sum()),
+                         max_from_start_in=round(spread, 1),
+                         shots=len(ss), makes=int(ss.made.sum()), misses=int((~ss.made.astype(bool)).sum()),
+                         auto_shots=int((ss.period == "auto").sum()), still_med_s=ss.still_s.median() if len(ss) else None,
+                         NO_MOVEMENT=bool(spread < NO_MOVE_IN)))
+    summ = pd.DataFrame(rows); summ.to_csv(out / "robot_summary.csv", index=False)
+
+    # auto paths picture
+    S = 720; k = S / 144
+    img = cv2.resize(cv2.imread(str(field_img)), (S, S))
+    for team, d in auto.groupby("team"):
+        col = (60, 60, 255) if alliance.get(team) == "red" else (255, 150, 40)
+        pts = np.stack([d.field_x_in * k, (144 - d.field_y_in) * k], 1).astype(np.int32)
+        if len(pts):
+            cv2.polylines(img, [pts], False, col, 3); cv2.circle(img, tuple(pts[0]), 8, col, -1)
+            cv2.putText(img, f"{team} start", tuple(pts[0] + 10), 0, .6, (255, 255, 255), 2)
+    for _, r in s[s.period == "auto"].dropna(subset=["shooter_x_in"]).iterrows():
+        cv2.drawMarker(img, (int(r.shooter_x_in * k), int((144 - r.shooter_y_in) * k)), (0, 220, 0) if r.made else (0, 0, 255), cv2.MARKER_STAR, 22, 2)
+    cv2.putText(img, f"{match_id} AUTO paths (dot = start, star = shot)", (10, 25), 0, .7, (255, 255, 255), 2)
+    cv2.imwrite(str(out / "auto_paths.png"), img)
+
+    _append_event(run.parents[1] / "scouting", match_id, dict(robot_track=t, shots=s, robot_summary=summ))
+    return summ
+
+
+def _append_event(root, match_id, tables):
+    root.mkdir(parents=True, exist_ok=True)
+    allt = {}
+    for name, df in tables.items():
+        p = root / f"all_{name}.csv"
+        old = pd.read_csv(p) if p.exists() else pd.DataFrame()
+        if len(old) and "match" in old:
+            old = old[old.match != match_id]
+        allt[name] = pd.concat([old, df], ignore_index=True)
+        allt[name].to_csv(p, index=False)
+    try:
+        with pd.ExcelWriter(root / "scouting.xlsx") as xw:
+            for name in ("robot_summary", "shots", "robot_track"):
+                allt[name].to_excel(xw, sheet_name=name, index=False)
+    except ImportError:
+        print("openpyxl missing: wrote CSVs only (pip install openpyxl)")

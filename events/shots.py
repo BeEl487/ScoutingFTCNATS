@@ -2,15 +2,16 @@
 
 Balls: yellow blobs anywhere in the flight zone (field polygon extended up to the hive tops).
 Tracks: nearest-neighbour linking frame to frame. A shot = a track that rises >= RISE_PX.
-Shooter = robot slot whose box is nearest the track start. Make = track ends inside a hive box.
+Shooter = robot slot whose box is nearest the track start. Make = ball does NOT fall back down >= FALL_PX after its apex (or ends in a hive).
 Still time = how long the shooter's field speed stayed < STILL_IN_S right before release.
 """
 import cv2
 import numpy as np
 import pandas as pd
 
+FALL_PX = 80
 RISE_PX, LINK_PX, MAX_GAP, MIN_LEN = 70, 110, 3, 4
-STILL_IN_S = 4.0
+STILL_IN_S = 6.0
 
 
 def flight_mask(shape, field_px, hives):
@@ -69,7 +70,7 @@ def find_shots(tracks, tr, hives, Hm, fps):
     # robot field speed for still time
     g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
     tr = tr.assign(gx=g[:, 0], gy=g[:, 1]).sort_values(["slot", "frame"])
-    w = max(3, int(fps / 3))
+    w = max(5, int(fps / 2))
     tr["spd"] = tr.groupby("slot").apply(
         lambda s: np.hypot(s.gx.diff(w), s.gy.diff(w)) / (w / fps), include_groups=False).reset_index(level=0, drop=True)
     by = {f: s for f, s in tr.groupby("frame")}
@@ -97,7 +98,10 @@ def find_shots(tracks, tr, hives, Hm, fps):
                     shooter, sd = r, d
         team = shooter.team if shooter is not None and sd < 220 else "?"
         fe, xe, ye = a[-1]
-        made = any(in_box(xe, ye, h) for h in hives) or any(in_box(x, y, h, 0) for h in hives for _, x, y in a[-4:])
+        # make unless the ball is seen falling back down after its apex (and doesn't end in a hive)
+        k = int(np.argmin(a[:, 2])); fell = a[k:, 2].max() - a[k, 2]
+        entered = any(in_box(x, y, h, 25) for h in hives for _, x, y in a[k:])
+        made = entered or fell < FALL_PX
         still = 0.0
         if shooter is not None and team != "?":
             s = tr[(tr.slot == shooter.slot) & (tr.frame <= f0)].sort_values("frame", ascending=False)

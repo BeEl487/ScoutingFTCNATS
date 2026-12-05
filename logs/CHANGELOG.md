@@ -17,6 +17,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 03:30: track/events/reports: motion fallback, make rule, match data export
+- **What:** `track/slots.py`: per-robot Lucas-Kanade optical flow keeps a robot moving when it has no detection (covered/merged); detections still win when present (a stricter merge rule tried first made tracking worse: seen 62-66%, reverted). `events/shots.py`: shot = make unless the ball falls back down; a ball that drops INTO a hive box after its apex is a make; ring turns green from the apex for makes. New `reports/match_export.py`: per-match `export/` (robot_track, auto_paths csv+png, shots with shooter field position + still time, robot_summary with NO_MOVEMENT flag) and event-wide `data/scouting/all_*.csv` + `scouting.xlsx`. `--no-render` on quick_preview and track.slots. Installed openpyxl.
+- **Why:** User: robots lost when covered, made shots shown red, wants auto paths, shooting positions, broken-robot flag in one big file.
+- **Result / test:** Q02 60 s window (~1.5 min): seen 82-91% per robot, 42 shots, 38 makes. Not hand-checked. Still time still ~0 s (speed too noisy). Plate OCR misses 30781.
+- **Outputs (not in git):** `data/matches/Q02_mid/review/q02_30s_v3.mp4` (Telegram), `data/matches/Q02_mid/export/`, `data/scouting/scouting.xlsx`.
+- **Next:** full Q02 with auto; fix still time; validate shots by eye.
+
 ## 2026-12-06 03:00: events: shot checker (shooter, make/miss, still time) + Q02 test
 - **What:** `events/shots.py` (yellow balls in a flight zone up to the hives, frame-to-frame linking, rising track = shot, shooter = nearest robot slot, make = ends in hive box, still time before release); wired into `track/slots.py` (live per-team table, red ring in flight, green on make). `configs/broadcast_aus_nats_s1_main.yaml` (session-1 main camera corners re-read on Q02, hive boxes). Q02 teams written into `data/matches/Q02/match_meta.json` (red 30781+11143, blue 23334+30405, read off the score bar).
 - **Why:** User wants live shot counting per robot, make/miss, and still time before shooting; Q02 has no camera freeze.

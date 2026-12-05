@@ -48,35 +48,101 @@ def in_any(cx, cy, boxes):
     return any(x <= cx <= x + w and y <= cy <= y + h for x, y, w, h in boxes)
 
 
-def track(rd, fps, n_frames, hives):
-    rd = rd[(rd.x2 - rd.x1 <= MAX_W) & (rd.y2 - rd.y1 <= MAX_H) & (rd.x2 - rd.x1 >= MIN_W)].copy()
+def _flow_step(prev, cur, pts, max_shift=30):
+    """Lucas-Kanade on a slot's feature points (half-res gray). Returns (median dx, dy full-res, kept pts)."""
+    if pts is None or len(pts) < 4:
+        return None, None
+    nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, cur, pts, None, winSize=(21, 21), maxLevel=3)
+    ok = st.ravel() == 1
+    if ok.sum() < 4:
+        return None, None
+    d = nxt[ok] - pts[ok]
+    dx, dy = np.median(d[:, 0, 0]), np.median(d[:, 0, 1])
+    keep = np.hypot(d[:, 0, 0] - dx, d[:, 0, 1] - dy) < 3   # points moving with the robot, not a passing arm
+    if keep.sum() < 4 or abs(dx) * 2 > max_shift or abs(dy) * 2 > max_shift:
+        return None, None
+    return (dx * 2, dy * 2), nxt[ok][keep]
+
+
+def _seed(gray, box, field_mask_h):
+    x1, y1, x2, y2 = [int(v / 2) for v in box]
+    m = np.zeros_like(gray); m[max(0, y1):y2, max(0, x1):x2] = 255
+    m &= field_mask_h
+    return cv2.goodFeaturesToTrack(gray, 40, 0.01, 4, mask=m)
+
+
+def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None):
+    """Detections (background-subtraction blobs) + per-robot optical flow.
+    When a robot has no clean detection (covered, merged with another robot or a person) its slot moves
+    with the optical flow of its own feature points instead of freezing."""
+    rd = rd[(rd.x2 - rd.x1 >= MIN_W)].copy()
     rd["cx"], rd["gy"] = (rd.x1 + rd.x2) / 2, rd.y2 - (rd.y2 - rd.y1) * 0.15
     rd = rd[[not in_any(cx, y, hives) for cx, y in zip(rd.cx, (rd.y1 + rd.y2) / 2)]]
     by = {f: g for f, g in rd.groupby("frame")}
-    slots, rows, nid = [], [], 0
+    cap = None
+    if video is not None:
+        cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
+    fmh = None
+    slots, rows, nid, prev = [], [], 0, None
     for f in range(n_frames):
+        gray = None
+        if cap is not None:
+            ok, img = cap.read()
+            if ok:
+                gray = cv2.cvtColor(cv2.resize(img, (img.shape[1] // 2, img.shape[0] // 2)), cv2.COLOR_BGR2GRAY)
+                if fmh is None:
+                    fmh = np.zeros_like(gray)
+                    poly = np.float32(field_px) / 2; top = poly.copy(); top[:, 1] -= 60
+                    cv2.fillPoly(fmh, [cv2.convexHull(np.vstack([poly, top])).astype(np.int32)], 255)
         for s in slots:
             s.predict()
+            s.flow = None
+            if gray is not None and prev is not None:
+                s.flow, s.pts = _flow_step(prev, gray, getattr(s, "pts", None))
+                if s.flow is None:
+                    s.pts = None
         g = by.get(f)
         dets = [] if g is None else list(zip(g.cx, g.gy, g[["x1", "y1", "x2", "y2"]].to_numpy()))
         used = set()
         if slots and dets:
             C = np.array([[np.hypot(s.x[0] - d[0], s.x[1] - d[1]) for d in dets] for s in slots])
             for i, j in zip(*linear_sum_assignment(C)):
-                if C[i, j] < GATE * (1 + (f - slots[i].last) / fps):  # gate widens while coasting
-                    slots[i].update(dets[j][:2], dets[j][2], f); used.add(j)
+                sl, d = slots[i], dets[j]
+                bw, bh = d[2][2] - d[2][0], d[2][3] - d[2][1]
+                if C[i, j] < GATE * (1 + (f - sl.last) / fps):
+                    if bw > MAX_W or bh > MAX_H:   # merged blob: keep position from flow, don't snap
+                        used.add(j); continue
+                    sl.update(d[:2], d[2], f); used.add(j)
+                    if gray is not None and (f % 5 == 0 or getattr(sl, "pts", None) is None or len(sl.pts) < 10):
+                        sl.pts = _seed(gray, d[2], fmh)
+        for s in slots:
+            if s.last != f and s.flow is not None:   # not detected: follow its own pixels
+                dx, dy = s.flow
+                s.x[0] += dx; s.x[1] += dy; s.x[2:] = (dx, dy)
+                if s.box is not None:
+                    s.box = np.array(s.box, float) + (dx, dy, dx, dy)
+                s.flowing = True
+            else:
+                s.flowing = False
         for j, d in enumerate(dets):
             if j in used:
                 continue
+            bw, bh = d[2][2] - d[2][0], d[2][3] - d[2][1]
+            if bw > MAX_W or bh > MAX_H:
+                continue
             if len(slots) < 4:
-                slots.append(Slot(nid, d[:2], f)); slots[-1].box = d[2]; nid += 1
-            else:  # re-acquire the slot that has been lost longest
-                s = min(slots, key=lambda s: s.last)
-                if (f - s.last) / fps > 1.0:
-                    s.x[:2], s.x[2:] = d[:2], 0; s.P = np.eye(4) * 50; s.update(d[:2], d[2], f)
+                sl = Slot(nid, d[:2], f); sl.box = d[2]; sl.area = bw * bh; nid += 1
+                sl.pts = _seed(gray, d[2], fmh) if gray is not None else None
+                slots.append(sl)
+            else:  # re-acquire the slot that has been lost (no detection and no flow) longest
+                sl = min(slots, key=lambda s: s.last)
+                if (f - sl.last) / fps > 1.0 and not getattr(sl, "flowing", False):
+                    sl.x[:2], sl.x[2:] = d[:2], 0; sl.P = np.eye(4) * 50; sl.update(d[:2], d[2], f)
+                    sl.pts = _seed(gray, d[2], fmh) if gray is not None else None
         for s in slots:
-            rows.append(dict(frame=f, slot=s.id, x=s.x[0], y=s.x[1], seen=s.last == f,
-                             coast_s=(f - s.last) / fps, box=s.box))
+            rows.append(dict(frame=f, slot=s.id, x=s.x[0], y=s.x[1], seen=s.last == f, flow=bool(getattr(s, "flowing", False)),
+                             coast_s=(f - s.last) / fps, box=None if s.box is None else tuple(np.asarray(s.box, float))))
+        prev = gray
     return pd.DataFrame(rows)
 
 
@@ -151,20 +217,24 @@ def render(video, start, n, tr, bd, team_of, alliance, out, fps, Hm=None, shots=
             if r.seen and r.box is not None:
                 x1, y1, x2, y2 = [int(v) for v in r.box]
                 cv2.rectangle(img, (x1, y1), (x2, y2), col, 3); lab = f"{team}"
+            elif r.flow and r.box is not None:   # covered/merged: following its own motion
+                x1, y1, x2, y2 = [int(v) for v in r.box]
+                cv2.rectangle(img, (x1, y1), (x2, y2), col, 1); lab = f"{team} (motion)"
             else:  # estimated: uncertainty circle grows while coasting
                 cv2.circle(img, p, int(min(160, 30 + 40 * r.coast_s)), col, 2, cv2.LINE_4)
                 lab = f"{team} est {r.coast_s:.1f}s"
             cv2.circle(img, p, 6, col, -1)
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, (0, 0, 0), 5)
             cv2.putText(img, lab, (p[0] - 40, p[1] + 30), 0, 0.9, col, 2)
-        cv2.putText(img, f"t={start + f / fps:.1f}s  solid=seen  circle=estimated  yellow=ball", (20, 40), 0, 1, (255, 255, 255), 2)
+        cv2.putText(img, f"t={start + f / fps:.1f}s  thick=seen  thin=motion  circle=estimated  yellow=ball", (20, 40), 0, 1, (255, 255, 255), 2)
         if shots is not None and len(shots):
             for _, sh in shots[(shots.f_start <= f) & (shots.f_end + int(fps) >= f)].iterrows():
                 pts = [(int(x), int(y)) for ff, x, y in sh.path if ff <= f]
                 if not pts:
                     continue
                 landed = f >= sh.f_end
-                col = (0, 220, 0) if (sh.made and landed) else (0, 0, 255)
+                apex_f = min(sh.path, key=lambda q: q[2])[0]
+                col = (0, 220, 0) if (sh.made and f >= apex_f) else (0, 0, 255)
                 cv2.polylines(img, [np.array(pts)], False, col, 3)
                 cv2.circle(img, pts[-1], 16, col, 4)
                 if landed:
@@ -208,6 +278,7 @@ def main():
     ap.add_argument("--video", required=True); ap.add_argument("--run", required=True)
     ap.add_argument("--broadcast", required=True)
     ap.add_argument("--start", type=float, required=True); ap.add_argument("--duration", type=float, required=True)
+    ap.add_argument("--no-render", action="store_true")
     a = ap.parse_args()
     import yaml
     bc = yaml.safe_load(open(a.broadcast))
@@ -218,7 +289,7 @@ def main():
     n = int(a.duration * fps)
     rd = pd.read_parquet(run / "robot_dets.parquet")
     bd = pd.read_parquet(run / "ball_dets.parquet")
-    tr = track(rd, fps, n, hive_mask_boxes(bc))
+    tr = track(rd, fps, n, hive_mask_boxes(bc), a.video, a.start, bc["calibration"]["image_points"])
     from events.shots import flight_mask, link, find_shots, stats
     cal0 = bc["calibration"]
     fmask = flight_mask((1080, 1920), cal0["image_points"], hive_mask_boxes(bc))
@@ -233,7 +304,12 @@ def main():
     shots = find_shots(link(balls), tr, hive_mask_boxes(bc), Hm, fps)
     shots.drop(columns="path").to_csv(run / "shots.csv", index=False) if len(shots) else None
     st = stats(shots, teams); st.to_csv(run / "shot_stats.csv", index=False); print(st.to_string(index=False))
-    render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm, shots)
+    from reports.match_export import export
+    summ = export(run, meta["match_id"], tr, shots, alliance, Hm, fps, a.start, meta.get("match_start_in_clip_s", 0.0),
+                  Path(__file__).resolve().parents[1] / "assets" / "biobuzz_field.png")
+    print(summ.to_string(index=False))
+    if not a.no_render:
+        render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm, shots)
     print("seen frac per slot:", tr.groupby("team").seen.mean().round(2).to_dict())
 
 
