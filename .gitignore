@@ -1,0 +1,23 @@
+# Downloaded match videos are too large for git; keep the folder via .gitkeep
+videos/*
+!videos/.gitkeep
+*.part
+*.ytdl
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Generated data and outputs (raw per-frame data, clips, review packages)
+data/
+outputs/
+
+# Model weights
+*.pt
+*.pth
+*.engine
+*.onnx
+
+# Secrets
+.env
