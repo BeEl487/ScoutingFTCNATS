@@ -17,6 +17,12 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 00:20: infra: WSL set up for Claude Code
+- **What:** Configured WSL Ubuntu-22.04 git (identity, Windows credential manager, safe.directory), copied project memory into WSL's Claude folder, added `.gitattributes` (`* text=auto`, so CRLF/LF stops showing every file as modified), added a WSL section to `CLAUDE.md`.
+- **Why:** The user is moving their working Claude session to WSL.
+- **Result / test:** `git ls-remote origin` works from WSL; `git status` in WSL is clean of line-ending noise. WSL has no pipeline venv (Windows `.venv` only).
+- **Next:** If pipeline runs should move to WSL, create a WSL venv with torch cu128 (check disk space first).
+
 ## 2026-12-06 00:05: infra: notify.py works from WSL
 - **What:** `tools/notify.py` now finds the Windows token folder via `/mnt/c/Users/*` when run in WSL; CLAUDE.md documents `python3 tools/notify.py` for WSL.
 - **Why:** The user also runs Claude Code in WSL Ubuntu-22.04, where `Path.home()` is a different folder and the Windows `.venv` can't run.

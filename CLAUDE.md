@@ -101,6 +101,15 @@ python3 tools/notify.py "short message"                         # WSL (stdlib on
 
 **Don't message** for small edits, routine progress or every push. Aim for a handful a day at most. Keep each message to a few lines, lead with the outcome, and never include the token or other secrets. The script never fails the caller if Telegram is unreachable.
 
+### Running Claude in WSL (Ubuntu-22.04)
+
+Start it with `cd /mnt/c/Users/minim/Downloads/Aimusic/ScoutingFTCNATS && claude`. WSL git is set up to push to GitHub (identity, Windows credential manager, `safe.directory`). `.gitattributes` keeps line endings consistent between Windows and WSL.
+
+- The Windows `.venv` does **not** work in WSL. GPU pipeline jobs (PyTorch, NVDEC) run from Windows unless a separate WSL venv is set up first. WSL sees the RTX 5070.
+- Use `python3 tools/notify.py` for Telegram messages. The Telegram bot window (`telegram_bot.bat`) stays on Windows.
+- Memory was copied to WSL once; it does not sync. Put anything important in `docs/`, not only in memory.
+- Don't kill Windows `python.exe` jobs from WSL: a match pass may be running (check `docs/STATUS.md`).
+
 ## Environment
 
 - Windows 11, Git Bash and PowerShell. Python 3.11 venv at `.venv/` (`.venv/Scripts/python`).
