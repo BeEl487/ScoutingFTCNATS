@@ -5,6 +5,10 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: robot photos for Sheet1 (OCR plate scan, selection, Excel COM inserter)
+- New `reports/robot_photos.py` (`scan`: easyocr every 30th frame of videos/matches/Q*.mp4, plate digits matched to the 42 team numbers -> data/scouting/robot_photos/_reads.csv; `select`: isolation >60 px from other robots/plates, fully in frame, outside overlay bar, sharpness -> <team>.jpg, index.csv, _contact.jpg, _cands/), `reports/robot_photos_select.py`, `reports/sheet1_photos.py` (dry run by default; `--apply` backs up then inserts floating pictures via Excel COM into empty Photos cells only), data/scouting/robot_photos/missing_in_sheet1.csv.
+- Result: 35 of 42 teams have a plate-confirmed photo; 11146, 11148, 11258, 18359, 30405, 30781, 37617 have no clean frame (left missing). Sheet1: 13 rows already hold in-cell pictures (detected from the sheet XML `vm=` attribute; openpyxl shows #VALUE!). Insertion tested only on a copy in %TEMP% (13 existing pictures kept, 26 added). Tracker positions were not used (camera C tracks are unreliable).
+
 ## 2026-12-06 reports: OPR/DPR ratings, defence CV test, match rundown tab
 - New `reports/rating.py` (joint ridge: alliance score = own OPR sum - opposing DPR sum, OPR shrunk toward prior-event line; leave-one-match-out CV on the 26 played quals), `reports/match_rundown.py` (`python -m reports.match_rundown [--xlsx X]` -> data/scouting/match_rundown.csv, team_rating.csv, tabs 'Rundown' and 'OPR-DPR'; Excel forbids '/' in tab names), `tests/test_match_rundown.py`, new keys in configs/thresholds.yaml.
 - Result (CV MAE of alliance score): plain OPR 29.8, prior-shrunk OPR 25.4, OPR+DPR best 25.5. Defence adds nothing at this sample size; video defence seconds (all_strategy) correlate r~0.14 with DPR and do not improve CV (25.7 -> 25.8), so not blended. reports/simulate_rank.py keeps OPR only (docstring note); 3000-sim top 10 re-run.
