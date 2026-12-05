@@ -27,7 +27,7 @@ COMP, LOG = "Competition", "Match log"
 
 # (header, key in the computed row, number format)
 COMP_COLS = [
-    ("Team", "team", "0"), ("Rank", "rank", "0"), ("Matches", "matches", "0"), ("Avg alliance score", "avg_score", "0"),
+    ("Team", "team", "0"), ("Team name", "name", "@"), ("Rank", "rank", "0"), ("Matches", "matches", "0"), ("Avg alliance score", "avg_score", "0"),
     ("Total shots", "shots", "0"), ("Avg shots", "avg_shots", "0.0"),
     ("Makes (in)", "makes", "0"), ("Misses (out)", "misses", "0"), ("Accuracy", "acc", "0%"),
     ("Guessed makes", "inferred", "0"), ("Calibrated makes / match", "cal_makes", "0.0"), ("Avg RP", "avg_rp", "0.0"), ("Avg alliance TIPs", "avg_tips", "0.0"),
@@ -52,6 +52,15 @@ def default_xlsx(scouting_dir="data/scouting"):
     d = Path(scouting_dir)
     user = d / "Scouting data.xlsx"
     return user if user.exists() else d / "scouting.xlsx"
+
+
+def _team_names(sd):
+    """Team names from <scouting dir>/team_names.csv (columns team,name); fill it in by hand or from the API."""
+    p = Path(sd) / "team_names.csv"
+    if not p.exists():
+        return {}
+    d = pd.read_csv(p, dtype=str).fillna("")
+    return {t.strip(): n.strip() for t, n in zip(d["team"], d["name"]) if n.strip()}
 
 
 def _match_key(m):
@@ -360,6 +369,9 @@ def update_workbook(xlsx_path=None, scouting_dir="data/scouting"):
     manual, keep = _read_manual(wb[COMP] if COMP in wb.sheetnames else None, set(comp_h), ["Team"])
     manual += [h for h in COMP_MANUAL if h not in manual]
     rows = competition_rows(summ, shots, sess, rp, qual)
+    names = _team_names(sd)
+    for r in rows:
+        r["name"] = names.get(str(r["team"]).strip())
     th = _thresholds()
     ws_c = _write_sheet(wb, COMP, comp_h, [f for _, _, f in COMP_COLS], [[r.get(k) for _, k, _ in COMP_COLS] for r in rows],
                         [(_team_key(r["team"]),) for r in rows], manual, keep, ["Team"], 0)

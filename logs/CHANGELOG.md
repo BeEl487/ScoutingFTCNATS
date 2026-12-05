@@ -5,6 +5,10 @@ Every change to this repo gets an entry here. **Newest at the top.** Never edit 
 Entry format:
 
 ```
+## 2026-12-06 reports: Team name column in Competition tab
+- reports/competition_sheet.py: new `Team name` column read from data/scouting/team_names.csv (team,name); blank until filled. ftcscout API is unreachable, so names must come from that file.
+- Not done yet: 'lost until first seen, never lost again' tracking rule; autos on the Competition page.
+
 ## YYYY-MM-DD HH:MM: <area>: <short title>
 - **What:** what was added, changed or removed (list key files)
 - **Why:** the reason
