@@ -71,7 +71,7 @@ def _seed(gray, box, field_mask_h):
     return cv2.goodFeaturesToTrack(gray, 40, 0.01, 4, mask=m)
 
 
-def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclude=()):
+def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclude=(), floor_px=None):
     """Detections (background-subtraction blobs) + per-robot optical flow.
     When a robot has no clean detection (covered, merged with another robot or a person) its slot moves
     with the optical flow of its own feature points instead of freezing."""
@@ -79,8 +79,12 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
     rd["cx"], rd["gy"] = (rd.x1 + rd.x2) / 2, rd.y2 - (rd.y2 - rd.y1) * 0.15
     rd = rd[[not in_any(cx, y, list(hives) + list(exclude)) for cx, y in zip(rd.cx, (rd.y1 + rd.y2) / 2)]]
     if field_px is not None:   # robot = one ground point; it must be on the field (drops feet/people at the wall)
-        poly = np.float32(field_px).reshape(-1, 1, 2)
-        rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-80 if y > 700 else -20) for x, y in zip(rd.cx, rd.gy)]]
+        if floor_px:   # hand-marked floor outline (calib.field_mask): trust it exactly
+            poly = np.float32(floor_px).reshape(-1, 1, 2)
+            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > -5 for x, y in zip(rd.cx, rd.gy)]]
+        else:
+            poly = np.float32(field_px).reshape(-1, 1, 2)
+            rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-80 if y > 700 else -20) for x, y in zip(rd.cx, rd.gy)]]
     by = {f: g for f, g in rd.groupby("frame")}
     cap = None
     if video is not None:
@@ -320,7 +324,7 @@ def main():
     rd = pd.read_parquet(run / "robot_dets.parquet")
     bd = pd.read_parquet(run / "ball_dets.parquet")
     tr = track(rd, fps, n, hive_mask_boxes(bc), a.video, a.start, bc["calibration"]["image_points"],
-               [tuple(b) for b in bc.get("static_exclude", [])])
+               [tuple(b) for b in bc.get("static_exclude", [])], bc.get("floor_polygon"))
     from events.shots import flight_mask, link, find_shots, stats
     cal0 = bc["calibration"]
     fmask = flight_mask((1080, 1920), cal0["image_points"], hive_mask_boxes(bc))
@@ -334,7 +338,8 @@ def main():
     tr["team"] = tr.slot.map(lambda s: team_of.get(s, ("?", 0))[0])
     tr.drop(columns="box").to_parquet(run / "slot_tracks.parquet")
     cal = bc["calibration"]
-    Hm = cv2.getPerspectiveTransform(np.float32(cal["image_points"]), np.float32(cal["field_points"]))
+    from calib.field_map import load_H   # uses calibration.H from calib.field_mask if the user marked the floor
+    Hm = np.asarray(load_H(bc), np.float64)
     shots = find_shots(link(balls), tr, hive_mask_boxes(bc), Hm, fps, hive_at)
     shots.drop(columns="path").to_csv(run / "shots.csv", index=False) if len(shots) else None
     from events.shots import shooting_sessions
