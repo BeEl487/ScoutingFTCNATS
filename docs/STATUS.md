@@ -16,6 +16,9 @@ Facts from the user: our team **11143**; 1 point per ball, a completed hive = +2
 3. Tracking: score vs mouse-follow labels (data/labels/follow, 8 passes), iterate params, keep improvements.
 4. Ball counting: calibrate with 1 pt/ball + 20/hive; read garden rules from the manual.
 5. Strategy: defense/offense time, cycle times, consistency, auto-route compatibility, Picks tab (complement 11143).
+7. **RP (ranking points):** a completed hive also earns an RP (user). Read the manual for every RP rule (hive, garden, others), detect them per match from the score bar / results screen (ingest/broadcast_parser) and put RP per team/match in Excel.
+8. **Excel is the priority view:** ball accuracy per team (in vs out, %), colour-coded with configs/thresholds.yaml; lots of accurate, plausible data; tidy layout.
+9. **Plausible auto paths + always tracked:** every robot must have a position every frame (estimate when hidden), never outside the field (clamp/reject), no teleports; flag paths that fail these checks instead of showing them.
 6. Screenshots per match in data/scouting/screenshots/<match>/, workbook tidy (tabs only via tools/excel_merge_tabs.ps1).
 
 ## Done (base code, all unit-tested on fixtures only)
