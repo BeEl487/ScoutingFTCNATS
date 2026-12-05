@@ -18,7 +18,10 @@ from scipy.optimize import linear_sum_assignment
 
 MAX_W, MAX_H, MIN_W = 300, 260, 50       # px at 1920x1080: drop blobs bigger than one robot
 GATE = 140                               # px: max jump between prediction and detection
-COAST_S = 4.0                            # seconds a slot may coast before it is shown as lost
+# No coast timeout: once a robot has been seen it is never "lost" again (it holds/estimates its position).
+# Before its first confident sighting a robot is explicitly lost (see mark_lost / patch_export).
+CLAMP = int(__import__("os").environ.get("SCOUT_CLAMP", 1))
+# Hidden slots move by the damped constant-velocity prediction (velocity x0.9 per frame) or optical flow, so they cannot teleport.
 OCR_EVERY = int(__import__("os").environ.get("SCOUT_OCR_EVERY", 6))   # frames (pipeline.overnight may lower it)
 NEAR_WALL_PX = float(__import__("os").environ.get("SCOUT_NEAR_WALL_PX", 40))   # floor-outline slack below y=700 px
 
@@ -39,6 +42,21 @@ class Slot:
         self.x = self.x + K @ (np.asarray(xy) - H @ self.x)
         self.P = (np.eye(4) - K @ H) @ self.P
         self.last, self.box = f, box
+
+
+def clamp_to_poly(xy, poly):
+    """Nearest point inside polygon (cv2 contour, float32 Nx1x2); unchanged if already inside."""
+    slack = NEAR_WALL_PX if xy[1] > 700 else 5   # same slack the detections get
+    if cv2.pointPolygonTest(poly, (float(xy[0]), float(xy[1])), True) >= -slack:
+        return xy
+    best, bd = xy, 1e18
+    pts = poly.reshape(-1, 2)
+    for a, b in zip(pts, np.roll(pts, -1, axis=0)):
+        ab = b - a; t = np.clip(np.dot(np.asarray(xy) - a, ab) / max(np.dot(ab, ab), 1e-9), 0, 1)
+        c = a + t * ab; d = np.hypot(*(c - xy))
+        if d < bd:
+            best, bd = c, d
+    return best
 
 
 def hive_mask_boxes(bc):
@@ -88,6 +106,9 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
             poly = np.float32(field_px).reshape(-1, 1, 2)
             rd = rd[[cv2.pointPolygonTest(poly, (float(x), float(y)), True) > (-80 if y > 700 else -20) for x, y in zip(rd.cx, rd.gy)]]
     by = {f: g for f, g in rd.groupby("frame")}
+    clamp_poly = None
+    if floor_px or field_px is not None:   # estimates may not leave the (slightly widened near the camera) floor outline
+        clamp_poly = cv2.convexHull(np.float32(floor_px if floor_px else field_px).reshape(-1, 1, 2))
     cap = None
     if video is not None:
         cap = cv2.VideoCapture(str(video)); cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
@@ -171,9 +192,65 @@ def track(rd, fps, n_frames, hives, video=None, start=0.0, field_px=None, exclud
             rows.append(dict(frame=f, slot=s.id, x=s.x[0], y=s.x[1], seen=s.last == f, flow=bool(getattr(s, "flowing", False)),
                              al=getattr(s, "al", None) if s.last == f else None, alc=float(getattr(s, "alc", 0) or 0) if s.last == f else 0.0,
                              jump=getattr(s, "jump", -1) == f, nn_px=float(nn),
-                             coast_s=(f - s.last) / fps, box=None if s.box is None else tuple(np.asarray(s.box, float))))
+                             coast_s=(f - s.last) / fps, lost=False, est=s.last != f,
+                             pos_conf=1.0 if s.last == f else (0.6 if getattr(s, "flowing", False) else float(max(0.05, 0.5 * np.exp(-((f - s.last) / fps) / 3.0)))),
+                             box=None if s.box is None else tuple(np.asarray(s.box, float))))
         prev = gray
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if clamp_poly is not None and CLAMP and len(df):
+        # estimated rows only (the filter state is untouched so association/identity are unchanged): keep them on the
+        # field (velocity already decays x0.9/frame, so no teleports)
+        m = (~df.seen) & (~df.flow)
+        for i in np.flatnonzero(m.to_numpy()):
+            df.iat[i, df.columns.get_loc("x")], df.iat[i, df.columns.get_loc("y")] = clamp_to_poly(np.array([df.x.iat[i], df.y.iat[i]]), clamp_poly)
+    return df
+
+
+def first_seen(tr):
+    """{team: first frame a slot carrying that team was actually detected}. Teams never seen are absent."""
+    d = tr[tr.seen & (tr.team != "?")]
+    return d.groupby("team").frame.min().to_dict()
+
+
+def patch_export(run, tr, fps, teams):
+    """Rewrite export/robot_track.csv: before a team's first confident sighting it is `lost` (state='lost', no
+    position, lost=True); from then on it is never lost (seen / motion / estimated, with pos_conf)."""
+    p = Path(run) / "export" / "robot_track.csv"
+    if not p.exists():
+        return
+    t = pd.read_csv(p)
+    # frames before the first slot existed have no rows at all: add them as lost rows for every team
+    f0 = int(t.frame.min())
+    if f0 > 0:
+        from reports.match_export import period
+        r0 = t.sort_values("frame").iloc[0]
+        pad = []
+        for tm, d in t.groupby("team"):
+            fr = np.arange(0, f0)
+            cl = (r0.clip_t + (fr - f0) / fps).round(3); mt = (r0.match_t + (fr - f0) / fps).round(3)
+            pad.append(pd.DataFrame(dict(match=d.match.iloc[0], team=tm, alliance=d.alliance.iloc[0], frame=fr, clip_t=cl,
+                                         match_t=mt, period=period(mt), state="lost")))
+        t = pd.concat(pad + [t], ignore_index=True).sort_values(["team", "frame"]).reset_index(drop=True)
+    fs = first_seen(tr)
+    t["lost"] = [bool(f < fs.get(_t, 10**9)) for _t, f in zip(t.team, t.frame)]
+    st = t.state.map({"seen": 1.0, "motion": 0.6}).fillna(0.3)
+    t["pos_conf"] = np.where(t.lost, 0.0, st).round(2)
+    t["estimated"] = (~t.lost) & (t.state != "seen")
+    for c in ("field_x_in", "field_y_in", "img_x", "img_y", "fx_raw", "fy_raw"):
+        t.loc[t.lost, c] = np.nan
+    t.loc[t.lost, "state"] = "lost"
+    # teams never sighted at all: one all-lost row per frame so the 4-robot table stays complete
+    frames = np.sort(t.frame.unique())
+    extra = []
+    for tm in teams:
+        if not (t.team.astype(str) == str(tm)).any() and len(frames):
+            extra.append(pd.DataFrame(dict(match=t.match.iloc[0], team=tm, frame=frames, lost=True, state="lost", pos_conf=0.0, estimated=False)))
+    if extra:
+        t = pd.concat([t] + extra, ignore_index=True)
+    t.to_csv(p, index=False)
+    ap = Path(run) / "export" / "auto_paths.csv"
+    if ap.exists() and "period" in t:
+        t[t.period == "auto"].to_csv(ap, index=False)
 
 
 def _lev(a, b):
@@ -487,6 +564,10 @@ def main():
         print(summ.to_string(index=False))
     except Exception as e:
         print("export failed:", repr(e))
+    try:
+        patch_export(run, tr, fps, teams)
+    except Exception as e:
+        print("patch_export failed:", repr(e))
     if not a.no_render:
         (run / "review").mkdir(exist_ok=True)
         render(a.video, a.start, n, tr, bd, team_of, alliance, run / "review" / "slots.mp4", fps, Hm, shots,
