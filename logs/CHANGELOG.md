@@ -17,6 +17,26 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-05 23:35: infra: Telegram bot for the project
+- **What:** Added `telegram_bot.bat` and `tools/start-telegram-claude.ps1`, which start Claude Code in this repo connected to a dedicated Scouting Telegram bot (`TELEGRAM_STATE_DIR=~/.claude/channels/telegram-scouting`, separate from the music and video bots). Added a "Telegram bot" section to `CLAUDE.md` on how to answer Telegram messages.
+- **Why:** The user wants to text the project from Telegram and get status back.
+- **Result / test:** Not tested yet. Waiting on the user to create the bot with @BotFather and supply its token.
+- **Outputs (not in git):** `~/.claude/channels/telegram-scouting/` (`access.json` copied from the music bot's allowlist; `.env` with the token to be added).
+- **Next:** Once the token is in `.env`, run `telegram_bot.bat` and send the bot a test message.
+
+## 2026-12-05 23:30: infra: Runtime agent modules (GPU pass 1)
+- **What:** Added `common/{config,geometry,store,ocr}.py`, `ingest/{video,cut,overlay}.py`, `calib/{camera,calibrate}.py`, `detect/{detector,embed}.py`, `pipeline/run_match.py`, `tests/test_runtime_basic.py`, `tests/test_runtime_run_match.py`. NVDEC ffmpeg pipe reader (thread + bounded queue, CPU fallback), batched detection, batched resnet18 embeddings, easyocr worker thread, ORB camera refinement, perf.json with GPU sampling.
+- **Why:** Runtime half of the pipeline per ARCHITECTURE.md.
+- **Result / test:** 7 pytest tests pass (geometry, overlay, store, video reader gpu/cpu, run_match smoke with fake detector and stub trackers). torch 2.11+cu128 sees RTX 5070. ultralytics, easyocr, tensorrt, nvidia-ml-py were not yet installed when finished, so Detector, OCRWorker, Embedder weights and export_engine are untested against real libs.
+- **Next:** Re-run once pip install finishes; test on synthetic clip with real tracker.
+
+## 2026-12-05 23:30: review: Review package, CLI, synthetic eval and bench
+- **What:** Added `review_ui/render.py` (annotated broadcast + top-down map MP4, NVENC with libx264 fallback; field_heatmaps/timeline/identity PNGs), `review_ui/summary.py` (summary.md), `pipeline/cli.py` (cut, calibrate, export-engine, run, analyze, review, bench, train), `tests/eval_synth.py` (eval.md/json vs synth GT), `tests/bench.py` (FP32 vs FP16 vs TensorRT agreement), `tests/test_review_basic.py`. Installed scipy, pyarrow, matplotlib, pyyaml in the venv.
+- **Why:** Review package the user checks after each stage; accuracy and speed verification.
+- **Result / test:** `pytest tests/test_review_basic.py` 5 passed (CPU fixtures, tiny generated clip). Not run against real pipeline output or the GPU yet.
+- **Outputs (not in git):** `<out>/review/{review.mp4,summary.md,*.png}`, `<out>/eval.md`
+- **Next:** Integrate with run_match/analyze once written; `calibrate` CLI calls `calib.calibrate.main(argv)` if it exists; bench event diff needs full runs per weights (`tests.bench.event_diff`).
+
 ## 2026-12-05 22:45: infra: Architecture spec, package skeleton, game config
 - **What:** Added `docs/ARCHITECTURE.md` (module interfaces, coordinate conventions, every Parquet table schema), empty packages (`common/`, `ingest/`, `calib/`, `detect/`, `track/`, `events/`, `metrics/`, `pipeline/`, `review_ui/`, `reports/`, `tests/`, `tests/synth/`) and `configs/biobuzz.yaml` (placeholder values until the manual arrives). Restarted the PyTorch cu128 install (first attempt died while the disk was full).
 - **Why:** The pipeline is being built by several subagents in parallel; they need a shared contract so their pieces fit.
