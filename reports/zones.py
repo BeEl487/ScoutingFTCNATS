@@ -11,11 +11,61 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 FIELD = 144.0
 GOAL = (132.0, 132.0)
 MIN_MAKES = 5
 TRIM = 0.90   # keep the closest 90% of makes to the median
+CFG_PATH = Path(__file__).resolve().parents[1] / "configs" / "zones.yaml"
+REASONS = ["bad_match_grade", "low_confidence", "estimated_position", "off_field", "tracking_jump", "moving", "inferred_make"]
+
+
+def load_cfg(path=CFG_PATH):
+    """configs/zones.yaml as a dict ({} if missing -> no filtering beyond defaults in annotate)."""
+    try:
+        return yaml.safe_load(open(path, encoding="utf-8")) or {}
+    except OSError:
+        return {}
+
+
+def annotate(shots, cfg, quality=None, track=None):
+    """Add 'drop_reason' ('' = keep) and 'moving' (bool, flag) columns to a copy of an all_shots frame."""
+    s = shots.copy()
+    n = len(s)
+    reason = pd.Series("", index=s.index, dtype=object)
+    speed = pd.Series(np.nan, index=s.index); state = pd.Series("", index=s.index, dtype=object)
+    if track is not None and len(track) and n:
+        tr = track[["match", "team", "clip_t", "state", "speed_in_s"]].copy()
+        tr["team"] = tr.team.astype(str); tr = tr.dropna(subset=["clip_t"]).sort_values("clip_t")
+        left = s[["match", "team", "clip_t"]].copy(); left["team"] = left.team.astype(str); left["_i"] = s.index
+        left = left.dropna(subset=["clip_t"]).sort_values("clip_t")
+        m = pd.merge_asof(left, tr, on="clip_t", by=["match", "team"], direction="nearest", tolerance=float(cfg.get("state_tol_s", 1.0)))
+        m = m.set_index("_i")
+        speed = m.speed_in_s.reindex(s.index); state = m.state.reindex(s.index).fillna("")
+    s["speed_in_s"] = speed; s["track_state"] = state
+    moving = (speed > float(cfg.get("moving_speed_in_s", 25.0))).fillna(False)
+    s["moving"] = moving
+
+    def mark(mask, why):
+        mask = pd.Series(mask, index=s.index).fillna(False).astype(bool) & (reason == "")
+        reason[mask] = why
+    if quality is not None and len(quality) and "grade" in quality:
+        order = "ABCDEF"; lim = order.index(str(cfg.get("min_grade", "B")).upper())
+        g = quality.assign(team=quality.team.astype(str)).set_index(["match", "team"]).grade.astype(str).str.upper()
+        gg = pd.Series(list(zip(s.match, s.team.astype(str))), index=s.index).map(g)
+        mark(gg.map(lambda v: isinstance(v, str) and v in order and order.index(v) > lim), "bad_match_grade")
+    mark(s.confidence.astype(float) < float(cfg.get("min_confidence", 0.6)), "low_confidence") if "confidence" in s else None
+    mark(state.isin(list(cfg.get("drop_states", ["estimated"]))), "estimated_position")
+    mg = float(cfg.get("field_margin_in", 2.0)); x, y = s.shooter_x_in.astype(float), s.shooter_y_in.astype(float)
+    mark((x < mg) | (x > FIELD - mg) | (y < mg) | (y > FIELD - mg), "off_field")
+    mark(speed > float(cfg.get("max_speed_in_s", 150.0)), "tracking_jump")
+    if cfg.get("drop_moving", False):
+        mark(moving, "moving")
+    if cfg.get("drop_inferred_makes", False) and "outcome" in s:
+        mark(s.outcome.astype(str) == "made_inferred", "inferred_make")
+    s["drop_reason"] = reason
+    return s
 
 
 def mirror(df):
@@ -48,18 +98,31 @@ def zone_stats(pts):
                 hull=keep[h.vertices])
 
 
-def team_zones(shots):
-    """{team: stats} from an all_shots frame."""
+def team_zones(shots, cfg=None, quality=None, track=None):
+    """{team: stats} from an all_shots frame. With cfg (see load_cfg) the quality filter drops unreliable shots first;
+    each team's 'filter' dict says how many were kept/dropped and why."""
+    global MIN_MAKES
     out = {}
     if shots is None or not len(shots):
         return out
     s = shots[shots.team.astype(str).str.isdigit() & shots.shooter_x_in.notna() & shots.shooter_y_in.notna()]
     s = s[s.alliance.astype(str).str.lower().isin(["red", "blue"])]
-    for t, d in s.groupby(s.team.astype(str)):
+    if cfg is not None:
+        s = annotate(s, cfg, quality, track)
+        MIN_MAKES = int(cfg.get("min_makes", MIN_MAKES))
+    for t, d0 in s.groupby(s.team.astype(str)):
+        if cfg is not None:
+            fl = dict(total=int(len(d0)), kept=int((d0.drop_reason == "").sum()), moving_kept=int((d0.moving & (d0.drop_reason == "")).sum()),
+                      **{r: int((d0.drop_reason == r).sum()) for r in REASONS})
+            d = d0[d0.drop_reason == ""]
+            dropped_made = d0[(d0.drop_reason != "") & (d0.made.astype(str).str.lower() == "true")]
+        else:
+            fl, d, dropped_made = None, d0, d0.iloc[:0]
         mk = d[d.made.astype(str).str.lower() == "true"]
         z = zone_stats(mirror(mk)) if len(mk) else None
         out[t] = dict(z or {}, shots=int(len(d)), makes=int(len(mk)), pts_all=mirror(d), pts_made=mirror(mk) if len(mk) else np.empty((0, 2)),
-                      blue_all=(d.alliance.astype(str).str.lower() == "blue").to_numpy(), zone=z)
+                      blue_all=(d.alliance.astype(str).str.lower() == "blue").to_numpy(), zone=z,
+                      filter=fl, pts_dropped=mirror(dropped_made) if len(dropped_made) else np.empty((0, 2)))
     return out
 
 
@@ -86,6 +149,9 @@ def render(team, info, path):
         ax.set_xlabel(f"area {z['area']:.0f} sq in | centroid to goal {z['centroid_dist']:.0f} in | max {z['max_dist']:.0f} in | n={z['n']}", fontsize=6)
     else:
         ax.set_xlabel(f"not enough makes ({info['makes']})", fontsize=6)
+    pd_ = info.get("pts_dropped")
+    if pd_ is not None and len(pd_):
+        ax.scatter(pd_[:, 0], pd_[:, 1], s=8, c="0.7", marker="x", linewidths=0.6)   # dropped makes (unreliable position)
     pm = info["pts_made"]
     if len(pm):
         ax.scatter(pm[:, 0], pm[:, 1], s=8, c="tab:green", edgecolors="none")
@@ -102,9 +168,9 @@ def render(team, info, path):
     plt.close(fig)
 
 
-def build(shots, out_dir="data/scouting/zones", render_png=True):
-    """Compute zones for all teams, render PNGs, return {team: stats incl. 'png'}."""
-    zs = team_zones(shots)
+def build(shots, out_dir="data/scouting/zones", render_png=True, cfg=None, quality=None, track=None):
+    """Compute zones for all teams, render PNGs, return {team: stats incl. 'png'}. cfg=None: no quality filter."""
+    zs = team_zones(shots, cfg, quality, track)
     for t, info in zs.items():
         p = Path(out_dir) / f"{t}.png"
         if render_png:
@@ -118,8 +184,14 @@ def main():
     ap.add_argument("--scouting-dir", default="data/scouting")
     a = ap.parse_args()
     sd = Path(a.scouting_dir)
-    zs = build(pd.read_csv(sd / "all_shots.csv"), sd / "zones")
-    rows = [dict(team=t, **{k: v for k, v in (i["zone"] or {}).items() if k != "hull"}, shots=i["shots"], makes=i["makes"]) for t, i in zs.items()]
+    ap_cfg = load_cfg()
+    shots = pd.read_csv(sd / "all_shots.csv")
+    qp, tp = sd / "all_quality.csv", sd / "all_robot_track.csv"
+    quality = pd.read_csv(qp) if qp.exists() else None
+    track = pd.read_csv(tp, usecols=["match", "team", "clip_t", "state", "speed_in_s"]) if tp.exists() else None
+    zs = build(shots, sd / "zones", cfg=ap_cfg, quality=quality, track=track)
+    rows = [dict(team=t, **{k: v for k, v in (i["zone"] or {}).items() if k != "hull"}, shots=i["shots"], makes=i["makes"],
+                 **{f"f_{k}": v for k, v in (i["filter"] or {}).items()}) for t, i in zs.items()]
     pd.DataFrame(rows).to_csv(sd / "zones" / "zones.csv", index=False)
     print(f"{len(zs)} teams, {sum(1 for i in zs.values() if i['zone'])} with a zone -> {sd / 'zones'}")
 

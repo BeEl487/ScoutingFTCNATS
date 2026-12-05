@@ -43,3 +43,22 @@ def test_render_and_sheet(tmp_path, monkeypatch):
     row = {k: ws.cell(2, i + 1).value for i, k in enumerate(h)}
     assert row["Zone area"] > 0 and row["Zone max distance"] > row["Zone centroid distance"] > 0
     assert row["Zone image"] == "zone.png"
+
+
+def test_quality_filter_reasons():
+    s = _shots().iloc[:30].copy()
+    s["clip_t"] = np.arange(len(s), dtype=float); s["confidence"] = 1.0; s["outcome"] = "made"
+    s.loc[s.index[0], "confidence"] = 0.2                       # low confidence
+    s.loc[s.index[1], "shooter_x_in"] = 143.5                   # off field (blue mirrored? red here -> x too large)
+    s.loc[s.index[2], "match"] = "Q03"                          # graded C below
+    q = pd.DataFrame([dict(match="Q01", team="111", grade="A"), dict(match="Q02", team="111", grade="A"), dict(match="Q03", team="111", grade="C")])
+    tr = pd.DataFrame(dict(match="Q01", team="111", clip_t=np.arange(30, dtype=float), state="seen", speed_in_s=1.0))
+    tr.loc[3, "state"] = "estimated"; tr.loc[4, "speed_in_s"] = 400.0; tr.loc[5, "speed_in_s"] = 60.0
+    a = Z.annotate(s, Z.load_cfg(), q, tr)
+    r = a.drop_reason
+    assert r.iloc[0] == "low_confidence" and r.iloc[1] == "off_field" and r.iloc[2] == "bad_match_grade"
+    assert r.iloc[3] == "estimated_position" and r.iloc[4] == "tracking_jump"
+    assert r.iloc[5] == "" and bool(a.moving.iloc[5])         # moving is flagged, not dropped by default
+    zs = Z.team_zones(s, Z.load_cfg(), q, tr)
+    f = zs["111"]["filter"]
+    assert f["total"] == 30 and f["kept"] == 25 and f["low_confidence"] == 1

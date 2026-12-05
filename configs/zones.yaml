@@ -1,0 +1,12 @@
+# Quality filter for the per-team shooting-zone map (reports/zones.py). Edit, then `python -m reports.zones`.
+# Each shot gets at most one drop reason (checked in this order); dropped shots are not used for the zone.
+min_makes: 5            # kept makes needed for a team to get a zone
+min_grade: B            # drop matches graded worse than this in all_quality.csv (A best; C/D/... dropped)
+min_confidence: 0.6     # drop shots whose detection confidence (all_shots.confidence) is below this
+drop_states: [estimated]   # drop shots where the robot track at shot time is in one of these states (estimated = hidden/guessed)
+state_tol_s: 1.0        # max |clip_t gap| to the nearest track sample used for state/speed
+field_margin_in: 2.0    # drop positions outside [margin, 144 - margin]
+max_speed_in_s: 150.0   # drop if robot speed at shot time exceeds this (tracking jump / teleport)
+moving_speed_in_s: 25.0 # robot faster than this is "moving" (not set up to shoot): flagged
+drop_moving: false      # true = also drop moving shots
+drop_inferred_makes: false   # true = drop makes credited only via the score bar (made_inferred) instead of seen by the tracker

@@ -34,6 +34,12 @@ Entry format:
 - **Next:** anything left for the next agent
 ```
 
+## 2026-12-06 14:00: reports: quality filter for the shooting-zone map
+- **What:** `reports/zones.py` now filters unreliable shots before building each team's zone; thresholds in new `configs/zones.yaml` (min grade B, min confidence 0.6, drop `estimated` track state, off-field margin, speed > 150 in/s = tracking jump, speed > 25 in/s flagged `moving`, optional drop of moving / score-bar-inferred makes, min_makes 5). Track state/speed at shot time come from all_robot_track.csv (nearest sample, 1 s tol); grade from all_quality.csv. Per-team kept/dropped-by-reason counts are in `info["filter"]` and zones.csv (`f_*` columns). Dropped makes are shown as grey x on the PNG. Test added to tests/test_zones.py (3 pass). `build()`/`team_zones()` filter only when given `cfg` (default None = old behaviour).
+- **Why:** position map was polluted by C-grade matches, low-confidence and estimated positions.
+- **Result:** 1132 positioned shots: 825 kept; dropped 261 bad grade, 40 low confidence, 5 estimated, 1 jump, 0 off-field; 151 kept shots flagged moving. Teams with a zone 40 -> 34. Team 11143: 14 makes/area 2598/centroid 119 in -> 8 makes/area 10/centroid 134 in (7 shots from C matches dropped). Team 10517: all 25 shots are from C matches -> no zone now. Before/after PNG: data/scouting/zones/compare_11143.png. Goal check on Q02 frame: goals are on the far (audience-opposite) wall, and 11143 shoots from y~15 near the camera wall, so 120-160 in distances are plausible long-range launches; goal (132,132) NOT changed. Unverified: red goal appears on the image far-left while config puts red at x=132 (x axis may be mirrored); needs calibration check before changing.
+- **Next:** decide whether to relax min_grade to C for sparse teams; verify x-orientation of goals.
+
 ## 2026-12-06 07:15: overnight wrap-up
 - **What:** no code changes since 05:45. Workbook checked: tabs Sheet1, Competition, Picks, Match log, Autos, Key; xl/media 97 (user's 13 photos kept). Sent the user 11258's Auto 1 image + Q08 auto clip (data/scouting/checks/) on request. Morning summary sent on Telegram.
 - **Why:** user back online 7:30-8:00.
