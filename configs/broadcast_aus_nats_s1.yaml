@@ -1,0 +1,12 @@
+# AUS Nats stream, session 1 (Q01-Q04): score bar at the BOTTOM. 1920x1080.
+# Field mat corners read off Q01 at 60 s with a 100 px grid (near-left, near-right, far-right, far-left).
+calibration:
+  field_points: [[0,0],[144,0],[144,144],[0,144]]
+  image_points: [[575,805],[1745,690],[1400,322],[690,333]]
+  reference_frame: null
+overlay:                      # [x,y,w,h] (from ingest/split_vod findings)
+  clock: [865,950,190,90]
+  red_score: [650,975,200,95]
+  blue_score: [1075,975,195,95]
+mask_band: [825, 1080]
+robot_ground_frac: 0.85

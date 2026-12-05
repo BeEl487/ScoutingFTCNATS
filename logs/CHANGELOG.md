@@ -17,6 +17,14 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 
 ---
 
+## 2026-12-06 01:45: ingest/detect: 40x faster pipeline, first full real match (Q01)
+- **What:** `ingest/video.py`: pipe reader now `readinto` a preallocated buffer (was `bytes +=` per short Windows pipe read, capping decode at ~3 fps) -> 72 fps NVDEC. `detect/bootstrap.py`: half-resolution, vectorised ball filter, threaded per-frame CV (5.8 ms/frame). Added `pipeline/quick_preview.py` (bootstrap detector, no OCR/embeddings, review + summary) and `configs/broadcast_aus_nats_s1.yaml` (session 1 = Q01-Q04, bottom bar, field corners read off Q01).
+- **Why:** Q03 run was going at ~2 fps; user wants a fast analysed preview of the first match.
+- **Result / test:** Q01 full match (5223 frames): GPU pass 43 s (120 fps), analysis included 79 s, review render done at 130 s. First run used Q03's corners, which are wrong for Q01, so robots were missed (7% of frames, no blue, no events). Re-run with `broadcast_aus_nats_s1.yaml` started; not checked yet. `tests/test_runtime_basic.py` 6 passed.
+- **Mistake:** while cutting Q1 myself I overwrote the user's `videos/matches/Q01.mp4` and their `data/matches/Q01/match_meta.json`. The clip was re-cut from `matches.csv` times (804.933 s, 174.067 s). The meta file now lacks `match_start_in_clip_s`; re-run `python -m ingest.split_vod cut` (merges, no re-cut) to restore it.
+- **Outputs (not in git):** `data/matches/Q01/review/review.mp4`, `summary.md`, `field_heatmaps.png`, `timeline.png`.
+- **Next:** Check Q01 re-run video; bootstrap detector needs tuning (alliance colour, robot blobs); per-session field calibration; then autolabel -> train real YOLO.
+
 ## 2026-12-06 01:30: ingest: Split the VOD into one clip per match
 - **What:** Added `ingest/split_vod.py` (stages `scan`, `segment`, `label`, `schedule`, `check`, `cut`, `verify`, `all`), `tests/test_split_vod.py` (38 tests) and `docs/SPLIT_VOD_GUIDE.md` (how to reproduce on another laptop: download format, setup, every stage, troubleshooting, how to re-measure overlay boxes). Installed `easyocr` (and small deps) into `.venv`; `opencv-python-headless` also ended up installed next to `opencv-python`.
 - **Why:** The pipeline and detector training need one clip per match instead of a 4 h VOD.

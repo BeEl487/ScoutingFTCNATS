@@ -3,8 +3,10 @@
 _Last updated: 2026-12-05_
 
 ## Current milestone
-**M1 in progress** on real footage: `videos/matches/preview_Q03_rough.mp4` (Q3: red 19450+11506 vs blue 23636+18359).
-Running with the bootstrap CV detector (`pipeline/run_bootstrap.py`, above-normal priority; background step fixed to 47 s). Output: `data/matches/Q03/` (review video at `review/review.mp4`, log `run.log`/`run.err`).
+**M1 in progress** on **Q01** (red 35755+11147 vs blue 11148+29550, final 59-139). Full match runs in ~2 min end to end
+(`.venv/Scripts/python -m pipeline.quick_preview --video videos/matches/Q01.mp4 --out data/matches/Q01 --broadcast configs/broadcast_aus_nats_s1.yaml --meta data/matches/Q01/match_meta.json --start 0 --duration 175`).
+Output: `data/matches/Q01/review/review.mp4` + `summary.md`. Detection quality is still poor (bootstrap CV detector); latest re-run with Q01 field corners not yet reviewed.
+Q03 runs were stopped (superseded by Q01).
 
 ## Done (base code, all unit-tested on fixtures only)
 GPU pass (`pipeline/run_match.py`), tracking + whole-match identity, events, metrics, advanced metrics (periods/defense/park),

@@ -55,7 +55,8 @@ class VideoReader:
         return cmd
 
     def _start(self, gpu):
-        return subprocess.Popen(self._cmd(gpu), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        return subprocess.Popen(self._cmd(gpu), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                bufsize=1 << 24)
 
     def __iter__(self):
         w, h = self.width, self.height
@@ -72,16 +73,18 @@ class VideoReader:
                     self._proc = proc
                     n = 0
                     while not stop.is_set():
-                        buf = proc.stdout.read(nbytes)
-                        if len(buf) < nbytes:
-                            # read remainder in case of short pipe reads
-                            while buf and len(buf) < nbytes:
-                                more = proc.stdout.read(nbytes - len(buf))
-                                if not more:
-                                    break
-                                buf += more
-                            if len(buf) < nbytes:
+                        # readinto a preallocated buffer: pipe reads are short on Windows and
+                        # `bytes +=` re-copies the whole frame per chunk (was capping decode at ~3 fps)
+                        buf = bytearray(nbytes)
+                        mv = memoryview(buf)
+                        got = 0
+                        while got < nbytes:
+                            k = proc.stdout.readinto(mv[got:])
+                            if not k:
                                 break
+                            got += k
+                        if got < nbytes:
+                            break
                         arr = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
                         q.put(arr)
                         n += 1
