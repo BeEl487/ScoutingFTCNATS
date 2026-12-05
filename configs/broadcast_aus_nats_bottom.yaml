@@ -1,0 +1,12 @@
+# AUS Nats stream, layout B (score bar at the BOTTOM, e.g. Q03). 1920x1080.
+# Field corners are a FIRST ESTIMATE from a Q03 frame; near edge partly hidden by the bar.
+calibration:
+  field_points: [[0,0],[144,0],[144,144],[0,144]]
+  image_points: [[310,775],[1660,835],[1395,492],[690,430]]
+  reference_frame: null
+overlay:                      # [x,y,w,h]
+  clock: [865,915,195,160]
+  red_score: [650,975,200,95]
+  blue_score: [1075,975,195,95]
+mask_band: [825, 1080]        # rows hidden by the broadcast bar
+robot_ground_frac: 0.85

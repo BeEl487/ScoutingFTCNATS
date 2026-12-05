@@ -47,6 +47,13 @@ Areas: `docs`, `ingest`, `calib`, `detect`, `track`, `events`, `metrics`, `revie
 - **Result / test:** `pytest tests/test_reports.py` 3 passed on tiny hand-made parquet fixtures. batch.py not run on real video (load). openpyxl is not installed in .venv, so xlsx is skipped with a warning.
 - **Next:** Create `data/matches/matches.csv`; run `python -m pipeline.batch --low-priority --limit 1` to verify end to end; `pip install openpyxl` for Excel.
 
+## 2026-12-06 00:30: ingest: broadcast graphics parser (live bar + results screen) and VOD results scan
+- **What:** Added `ingest/broadcast_parser.py` (`classify_frame` via colour layout, no OCR; `parse_match_live` for header/match no., clock, teams, scores, house count, lock number, check/cross icon states; `parse_results` for official breakdown rows LEAVE&PARK/HIVE/FLOWER/GARDEN/FOUL + teams + scores, with a rows-sum-to-score validity check; `scan_vod(path, step_s=2)` at idle process priority writing `data/schedule/results.csv`, with a 30 s skip after a valid read). Added `tests/test_broadcast_parser.py`.
+- **Why:** Official per-match results and schedule come straight from the broadcast; usable as ground truth for scoring metrics.
+- **Result / test:** 6 tests pass. t=3600 parsed exactly (Q8, 11258/37617 vs 35750/15144, 16-8, 1:54, icons); t=4000 results (Q7, 92-130, all breakdown rows) parsed and sum-valid. Full VOD scan NOT run. Live parse ~5 s/frame (cold easyocr load incl.), results ~0.3 s.
+- **Outputs (not in git):** `data/schedule/results.csv` after running `python -m ingest.broadcast_parser <vod>`
+- **Next:** Run full scan; icon state meaning (rows = robot/park, cols = team 1/2) inferred from one frame.
+
 ## 2026-12-05 23:50: infra: Telegram notifications for all agents
 - **What:** Added `tools/notify.py` (sends a message or file to the user via @FTCScouting_bot; reads token and recipients from `~/.claude/channels/telegram-scouting/`, never fails the caller). Added a "Messaging the user on Telegram" section to `CLAUDE.md` with when to notify (milestone ready, long job done/failed, blocked, major push) and when not to. Bot also set to start at Windows login via a Startup shortcut (outside the repo).
 - **Why:** The user wants agents to message them when work finishes, not only answer when asked.

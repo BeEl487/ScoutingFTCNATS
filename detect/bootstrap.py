@@ -13,17 +13,24 @@ from ingest.video import VideoReader
 
 
 def median_background(video, n=60, start=None, duration=None):
-    frames = [img for i, _, img in VideoReader(video, start=start, duration=duration)]
-    idx = np.linspace(0, len(frames) - 1, min(n, len(frames))).astype(int)
-    stack = torch.from_numpy(np.stack([frames[i] for i in idx])).cuda()
-    return stack.median(dim=0).values.cpu().numpy()
+    # keep only ~n evenly spaced frames in memory (never the whole clip)
+    from ingest.video import probe
+    info = probe(video)
+    total = int((duration or info.get("duration", 0) or 0) * info["fps"]) or info.get("nb_frames", 0) or 3000
+    stride = max(1, total // n)
+    frames = [img for i, _, img in VideoReader(video, start=start, duration=duration) if i % stride == 0][:n]
+    stack = torch.from_numpy(np.stack(frames)).cuda()
+    bg = stack.median(dim=0).values.cpu().numpy()
+    del stack
+    torch.cuda.empty_cache()
+    return bg
 
 
 class BootstrapDetector:
     precision = "bootstrap-cv"
 
     def __init__(self, background, field_poly_px, robot_min_area=2500, ball_area=(60, 1500),
-                 diff_thresh=45, up_extend_px=90):
+                 diff_thresh=45, up_extend_px=90, mask_band=(0, 260)):
         self.bg = torch.from_numpy(background.astype(np.int16)).cuda()
         h, w = background.shape[:2]
         poly = np.asarray(field_poly_px, np.float32)
@@ -33,7 +40,7 @@ class BootstrapDetector:
         mask = np.zeros((h, w), np.uint8)
         cv2.fillPoly(mask, [poly.astype(np.int32)], 255)
         cv2.fillPoly(mask, [cv2.convexHull(np.vstack([poly, top]).astype(np.int32))], 255)
-        mask[:260] = 0  # broadcast overlay band
+        mask[mask_band[0]:mask_band[1]] = 0  # broadcast overlay band
         self.field_mask = mask
         self.mask_t = torch.from_numpy(mask > 0).cuda()
         self.robot_min_area = robot_min_area

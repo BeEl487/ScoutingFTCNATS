@@ -25,7 +25,7 @@ def main():
     t0 = time.time()
     bg = median_background(a.video)
     print(f"background {time.time() - t0:.1f}s")
-    boot = BootstrapDetector(bg, bc["calibration"]["image_points"])
+    boot = BootstrapDetector(bg, bc["calibration"]["image_points"], mask_band=tuple(bc.get("mask_band", (0, 260))))
     det_mod.Detector = lambda *args, **kw: boot  # run_match builds its detector from this module
 
     from pipeline.run_match import run_match
