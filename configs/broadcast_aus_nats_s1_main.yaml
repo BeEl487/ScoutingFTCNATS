@@ -2,8 +2,10 @@
 # (near-left, near-right, far-right, far-left). Near-left sits behind the wall/score bar: extrapolated.
 calibration:
   field_points: [[0,0],[144,0],[144,144],[0,144]]
-  image_points: [[560,750],[1765,630],[1415,318],[690,322]]
+  image_points: [[578.8, 813.3], [1731.4, 692.3], [1326, 314.2], [696.8, 355]]
   reference_frame: null
+  extra_points: []
+  H: [[0.8193493057893827, 0.21092168017985505, -645.8202864723578], [-0.1265091830824838, -1.204999994386303, 1053.2412410541979], [0.00014541926467062587, 0.0074084448968830706, 1]]
 overlay:
   clock: [865,950,190,90]
   red_score: [650,975,200,95]
@@ -14,3 +16,5 @@ robot_ground_frac: 0.85
 hive_boxes: [[915,95,180,190],[1095,80,180,190]]
 # Static things that are not robots [x,y,w,h]: BIOBUZZ sign + hive stand top.
 static_exclude: [[960,240,300,70]]   # BIOBUZZ sign only (robot boxes whose bottom edge is inside are dropped)
+# floor_polygon drawn with calib/field_mask.py (full-res px)
+floor_polygon: [[693.8, 358], [657.5, 515.3], [674.1, 565.2], [639.4, 609.1], [604.6, 727.1], [1341.1, 657.5], [1353.2, 572.8], [1398.6, 553.1], [1416.8, 651.4], [1655.8, 628.8], [1413.8, 404.9], [1383.5, 391.3], [1382, 365.6], [1304.8, 311.1], [1191.4, 323.2], [1247.4, 521.4], [1171.8, 429.1], [1164.2, 324.8], [993.3, 338.4], [964.5, 541], [940.3, 548.6], [922.2, 441.2], [952.4, 347.4]]

@@ -383,48 +383,63 @@ def print_landmarks():
     print("  or type 'fx,fy' for any other floor point, empty = drop this click\n")
 
 
+def guided_points():
+    """Order for the guided landmark step: far wall, side walls, then interior 24-in tile crossings
+    (the hard-to-see middle: around/behind the hives), then the near wall (often under the score bar)."""
+    lm = dict(landmarks())
+    order = [f"far wall seam x={v}" for v in (24, 48, 96, 120)] + ["far wall mid"]
+    order += [f"left wall seam y={v}" for v in (24, 48, 96, 120)] + ["left wall mid"]
+    order += [f"right wall seam y={v}" for v in (24, 48, 96, 120)] + ["right wall mid"]
+    pts = [(n, lm[n]) for n in order]
+    for y in (120, 96, 72, 48, 24):
+        for x in (24, 48, 72, 96, 120):
+            pts.append((f"tile crossing x={x} y={y}" if (x, y) != (72, 72) else "field centre", (float(x), float(y))))
+    pts += [(f"near wall seam x={v}", lm[f"near wall seam x={v}"]) for v in (24, 48, 96, 120)] + [("near wall mid", lm["near wall mid"])]
+    return pts
+
+
 def step_extras(cv, can, corners):
+    """Guided, click-only: one known floor point at a time, crosshair at where the current fit puts it.
+    Click where it really is, 's' skips it, 'u' undoes the last one, Enter finishes, 'n' skips the whole step."""
     extras: list = []
-    print_landmarks()
-    cache: dict = {}
+    todo = guided_points()
+    i = 0
     while True:
         H = fit_H(corners, extras)
         Hi = np.linalg.inv(H)
-        key = str(extras)
-        if key not in cache:  # grid overlay only changes when the extras change
-            full = draw_grid(can.frame.copy(), H)
-            pad = cv.copyMakeBorder(full, PAD, PAD, PAD, PAD, cv.BORDER_CONSTANT, value=(60, 60, 60))
-            cache = {key: cv.resize(pad, None, fx=can.scale, fy=can.scale, interpolation=cv.INTER_AREA)}
-        bg = cache[key]
+        if i >= len(todo):
+            return extras
+        name, (fx, fy) = todo[i]
+        guess = project(Hi, [[fx, fy]])[0]
+        full = draw_grid(can.frame.copy(), H)
+        pad = cv.copyMakeBorder(full, PAD, PAD, PAD, PAD, cv.BORDER_CONSTANT, value=(60, 60, 60))
+        bg = cv.resize(pad, None, fx=can.scale, fy=can.scale, interpolation=cv.INTER_AREA)
 
         def draw(img):
             img[:] = cv.resize(bg, (img.shape[1], img.shape[0])) if bg.shape != img.shape else bg
             for p, n in zip(corners, CORNER_NAMES):
                 _dot(img, can.to_disp(*p), n, (0, 255, 0), cv)
-            for px, py, fx, fy in extras:
-                _dot(img, can.to_disp(px, py), f"({fx:g},{fy:g})", (255, 0, 255), cv)
-                q = project(Hi, [[fx, fy]])[0]
-                cv.line(img, can.to_disp(px, py), can.to_disp(*q), (255, 0, 255), 1, cv.LINE_AA)
-        k = can.show(draw, f"B: click a landmark, then type its number in the terminal ({len(extras)} extra)   "
-                           "(u undo, r reset, Enter accept, n skip, Esc quit)")
+            for px, py, ex, ey in extras:
+                _dot(img, can.to_disp(px, py), "", (255, 0, 255), cv)
+            g = can.to_disp(*guess)
+            cv.drawMarker(img, g, (0, 255, 255), cv.MARKER_CROSS, 40, 2)
+            cv.putText(img, name, (g[0] + 12, g[1] - 12), 0, 0.7, (0, 0, 0), 4)
+            cv.putText(img, name, (g[0] + 12, g[1] - 12), 0, 0.7, (0, 255, 255), 2)
+        k = can.show(draw, f"B {i + 1}/{len(todo)}: click the real '{name}' (yellow cross = current guess)  "
+                           f"s skip | u undo | Enter done | n skip step | Esc quit   [{len(extras)} placed]")
         c, u = can.take()
-        for p in c:
-            s = input(f"click at ({p[0]:.0f},{p[1]:.0f}) px -> landmark # or fx,fy: ")
-            f = parse_landmark(s) if s.strip() else None
-            if f is None:
-                print("  dropped" if not s.strip() else f"  not understood: {s!r}, dropped")
-                continue
-            extras.append([p[0], p[1], f[0], f[1]])
+        if c:
+            p = c[-1]
+            extras.append([p[0], p[1], fx, fy])
             try:
-                Ht = fit_H(corners, extras)
-                print("  residuals (in): " + ", ".join(f"{n} {e:.1f}" for n, e in residuals(Ht, corners, extras)))
-            except ValueError as e:
-                print(" ", e)
+                fit_H(corners, extras)
+                i += 1
+            except ValueError:
                 extras.pop()
+        if k == ord("s"):
+            i += 1
         if (u or k == ord("u")) and extras:
-            extras.pop()
-        if k == ord("r"):
-            extras = []
+            extras.pop(); i = max(0, i - 1)
         if k == ESC:
             return None
         if k == ord("n"):

@@ -1,0 +1,20 @@
+# Camera B (see data/matches/cameras.csv). Calibrate with: tools\calib_click.bat videos/matches/Q03.mp4 60 configs/cam_B.yaml
+# image_points are a placeholder until the user marks the corners.
+calibration:
+  field_points: [[0,0],[144,0],[144,144],[0,144]]
+  image_points: [[350.5, 834.5], [1498.4, 920.7], [1342.7, 521.4], [736.2, 470]]
+  reference_frame: null
+  extra_points: []
+  H: [[2.0573831524743853, 2.176899285574125, -2537.5765037521373], [0.26346064962831645, -3.508187904684491, 2835.1182587495728], [-0.002058549177739835, 0.021494744076649037, 1]]
+overlay:
+  clock: [865,950,190,90]
+  red_score: [650,975,200,95]
+  blue_score: [1075,975,195,95]
+# Score bar band to ignore. Bottom layout (Q01-Q05 start): [825,1080]. Top layout (Q05 end onward): [0,270].
+mask_band: [825, 1080]
+robot_ground_frac: 0.85
+# Rough hive positions [x,y,w,h] (only used as a search area; hives are tracked by colour each frame).
+hive_boxes: [[900,200,190,200],[1080,200,190,200]]
+static_exclude: []
+# floor_polygon drawn with calib/field_mask.py (full-res px)
+floor_polygon: [[737.7, 465.4], [563.7, 630.3], [566.8, 663.5], [524.4, 671.1], [420, 764.9], [1071.9, 823.9], [1087, 731.6], [1141.5, 730.1], [1135.5, 822.4], [1463.7, 823.9], [1379, 621.2], [1345.7, 607.6], [1360.8, 575.8], [1344.2, 515.3]]
