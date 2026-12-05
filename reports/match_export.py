@@ -54,7 +54,8 @@ def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, fiel
         pos = t.set_index(["team", "frame"])[["field_x_in", "field_y_in"]]
         s["shooter_x_in"] = [pos.loc[(tm, f)].field_x_in if (tm, f) in pos.index else np.nan for tm, f in zip(s.team, s.f_start)]
         s["shooter_y_in"] = [pos.loc[(tm, f)].field_y_in if (tm, f) in pos.index else np.nan for tm, f in zip(s.team, s.f_start)]
-        s = s[["match", "team", "alliance", "clip_t", "match_t", "period", "shooter_x_in", "shooter_y_in", "still_s", "made"]]
+        s = s[["match", "team", "alliance", "clip_t", "match_t", "period", "shooter_x_in", "shooter_y_in", "still_s", "made"]
+              + [c for c in ("outcome", "inferred", "confidence", "source") if c in s]]
     else:
         s = pd.DataFrame(columns=["match", "team", "alliance", "clip_t", "match_t", "period", "shooter_x_in", "shooter_y_in", "still_s", "made"])
     s.to_csv(out / "shots.csv", index=False)
@@ -98,6 +99,9 @@ def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, fiel
     cv2.putText(img, f"{match_id} AUTO paths (dot = start, star = shot)", (10, 25), 0, .7, (255, 255, 255), 2)
     cv2.imwrite(str(out / "auto_paths.png"), img)
 
+    if not run.name.endswith("_full"):   # test windows (e.g. Q02_tip) must not overwrite the real match in the event tables
+        print(f"{run.name}: test window, event tables/Excel not updated (only *_full runs feed them)")
+        return summ
     _append_event(run.parents[1] / "scouting", match_id, dict(robot_track=t, shots=s, robot_summary=summ,
                                                          **({"shooting_sessions": se} if sess is not None and len(sess) else {})))
     return summ
@@ -132,3 +136,26 @@ def _append_event(root, match_id, tables):
         update_autos(_autos_xlsx(root), root)
     except Exception as e:
         print(f"warning: autos sheet not updated: {e}")
+
+
+def rebuild_event(matches_dir="data/matches", scouting_dir="data/scouting"):
+    """Rebuild data/scouting/all_*.csv from every saved full-match export (data/matches/*_full/export/)."""
+    root = Path(scouting_dir); root.mkdir(parents=True, exist_ok=True)
+    names = {"robot_track": "robot_track.csv", "shots": "shots.csv", "robot_summary": "robot_summary.csv",
+             "shooting_sessions": "shooting_sessions.csv"}
+    for name, fn in names.items():
+        parts = []
+        for d in sorted(Path(matches_dir).glob("*_full")):
+            p = d / "export" / fn
+            if p.exists() and p.stat().st_size > 0:
+                df = pd.read_csv(p)
+                if name == "shooting_sessions" and "match" not in df:
+                    df["match"] = d.name[:-5]
+                parts.append(df)
+        if parts:
+            pd.concat(parts, ignore_index=True).to_csv(root / f"all_{name}.csv", index=False)
+    print("rebuilt from", [d.name for d in sorted(Path(matches_dir).glob("*_full"))])
+
+
+if __name__ == "__main__":
+    rebuild_event()

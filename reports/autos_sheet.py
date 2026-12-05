@@ -234,8 +234,11 @@ def build_autos(scouting_dir="data/scouting"):
     shots = pd.read_csv(sp) if sp.exists() else pd.DataFrame()
     pts = _auto_points()
     paths_all = extract_paths(track) if len(track) else {}
-    teams = sorted({int(t) for t in track["team"].dropna().unique()}) if len(track) else []
-    auto_shots = shots[shots["period"] == "auto"] if len(shots) and "period" in shots else pd.DataFrame()
+    teams = sorted({int(t) for t in pd.to_numeric(track["team"], errors="coerce").dropna().unique()}) if len(track) else []
+    auto_shots = shots[shots["period"] == "auto"].copy() if len(shots) and "period" in shots else pd.DataFrame()
+    if len(auto_shots):   # shots with no identified shooter are recorded as team "?": leave them out here
+        auto_shots["team"] = pd.to_numeric(auto_shots["team"], errors="coerce")
+        auto_shots = auto_shots.dropna(subset=["team"])
     out_dir = sd / "autos"
     rows = []
     for team in teams:
