@@ -25,7 +25,7 @@ def period(mt):
     return np.select([mt < 0, mt < AUTO_S, mt < TRANS_S, mt <= MATCH_S], ["pre", "auto", "transition", "teleop"], "post")
 
 
-def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, field_img):
+def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, field_img, sess=None):
     run = Path(run); out = run / "export"; out.mkdir(exist_ok=True)
     g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
     t = tr.drop(columns=[c for c in ("box",) if c in tr]).copy()
@@ -73,7 +73,16 @@ def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, fiel
                          shots=len(ss), makes=int(ss.made.sum()), misses=int((~ss.made.astype(bool)).sum()),
                          auto_shots=int((ss.period == "auto").sum()), still_med_s=ss.still_s.median() if len(ss) else None,
                          NO_MOVEMENT=bool(spread < NO_MOVE_IN)))
-    summ = pd.DataFrame(rows); summ.to_csv(out / "robot_summary.csv", index=False)
+    summ = pd.DataFrame(rows)
+    if sess is not None and len(sess):
+        se = sess.copy(); se["match"] = match_id
+        se["match_t_still"] = (start + se.f_still / fps - match_start).round(2)
+        se.to_csv(out / "shooting_sessions.csv", index=False)
+        agg = se.groupby("team").agg(sessions=("shots", "size"), spinup_avg_s=("spinup_s", "mean"),
+                                     burst_avg_s=("burst_s", "mean"), shoot_total_avg_s=("total_s", "mean"),
+                                     balls_per_session=("shots", "mean")).round(2).reset_index()
+        summ = summ.merge(agg, on="team", how="left")
+    summ.to_csv(out / "robot_summary.csv", index=False)
 
     # auto paths picture
     S = 720; k = S / 144
@@ -89,7 +98,8 @@ def export(run, match_id, tr, shots, alliance, Hm, fps, start, match_start, fiel
     cv2.putText(img, f"{match_id} AUTO paths (dot = start, star = shot)", (10, 25), 0, .7, (255, 255, 255), 2)
     cv2.imwrite(str(out / "auto_paths.png"), img)
 
-    _append_event(run.parents[1] / "scouting", match_id, dict(robot_track=t, shots=s, robot_summary=summ))
+    _append_event(run.parents[1] / "scouting", match_id, dict(robot_track=t, shots=s, robot_summary=summ,
+                                                         **({"shooting_sessions": se} if sess is not None and len(sess) else {})))
     return summ
 
 
@@ -103,9 +113,22 @@ def _append_event(root, match_id, tables):
             old = old[old.match != match_id]
         allt[name] = pd.concat([old, df], ignore_index=True)
         allt[name].to_csv(p, index=False)
-    try:
-        with pd.ExcelWriter(root / "scouting.xlsx") as xw:
-            for name in ("robot_summary", "shots", "robot_track"):
+    xp = root / "scouting.xlsx"
+    try:   # append mode replaces only these data sheets, so Competition / Match log / user sheets survive
+        kw = dict(mode="a", if_sheet_exists="replace") if xp.exists() else {}
+        with pd.ExcelWriter(xp, engine="openpyxl", **kw) as xw:
+            for name in [n for n in ("robot_summary", "shooting_sessions", "shots", "robot_track") if n in allt]:
                 allt[name].to_excel(xw, sheet_name=name, index=False)
     except ImportError:
         print("openpyxl missing: wrote CSVs only (pip install openpyxl)")
+        return
+    try:   # competition-wide tabs (keeps hand-typed notes)
+        from reports.competition_sheet import update_workbook, default_xlsx
+        update_workbook(default_xlsx(root), root)
+    except Exception as e:
+        print(f"warning: competition sheet not updated: {e}")
+    try:   # Autos tab (auto path pictures); last, because any later openpyxl re-save drops its images
+        from reports.autos_sheet import update_autos, default_xlsx as _autos_xlsx
+        update_autos(_autos_xlsx(root), root)
+    except Exception as e:
+        print(f"warning: autos sheet not updated: {e}")

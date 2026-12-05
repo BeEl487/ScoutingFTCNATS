@@ -2,7 +2,7 @@
 
 Balls: yellow blobs anywhere in the flight zone (field polygon extended up to the hive tops).
 Tracks: nearest-neighbour linking frame to frame. A shot = a track that rises >= RISE_PX.
-Shooter = robot slot whose box is nearest the track start. Make = ball does NOT fall back down >= FALL_PX after its apex (or ends in a hive).
+Shooter = robot slot whose box is nearest the track start. Make = after its apex the ball is >= 2 frames horizontally inside a hive (colour-tracked every few frames, so tipping is handled) and does not drop out below it.
 Still time = how long the shooter's field speed stayed < STILL_IN_S right before release.
 """
 import cv2
@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 FALL_PX = 80
-RISE_PX, LINK_PX, MAX_GAP, MIN_LEN = 70, 110, 3, 4
-STILL_IN_S = 6.0
+RISE_PX, LINK_PX, MAX_GAP, MIN_LEN = 90, 75, 3, 6
+STILL_IN_S = 8.0
 
 
 def flight_mask(shape, field_px, hives):
@@ -31,6 +31,24 @@ def yellow_balls(img, mask):
     n, _, st, cen = cv2.connectedComponentsWithStats(y)
     ok = (st[1:, 4] >= 12) & (st[1:, 4] <= 400)
     return cen[1:][ok] * 2
+
+
+def find_hives(img, roi):
+    """Red/blue hive baskets by colour inside roi [x,y,w,h] (full-res). Returns list of (x,y,w,h,colour).
+    Works whichever way the hives are tipped (the coloured frame is always visible)."""
+    x0, y0, w, h = roi
+    c = cv2.resize(img[y0:y0 + h, x0:x0 + w], (w // 2, h // 2))
+    hsv = cv2.cvtColor(c, cv2.COLOR_BGR2HSV)
+    out = []
+    masks = {"red": cv2.inRange(hsv, (0, 140, 110), (8, 255, 255)) | cv2.inRange(hsv, (170, 140, 110), (180, 255, 255)),
+             "blue": cv2.inRange(hsv, (100, 150, 100), (125, 255, 255))}
+    for col, m in masks.items():
+        m = cv2.dilate(m, np.ones((9, 9), np.uint8))
+        n, _, st, _ = cv2.connectedComponentsWithStats(m)
+        for bx, by, bw, bh, a in st[1:]:
+            if a > 1500 and bw > 40 and bh > 30:
+                out.append((x0 + bx * 2, y0 + by * 2, bw * 2, bh * 2, col))
+    return out
 
 
 def link(dets_by_frame):
@@ -65,11 +83,14 @@ def in_box(x, y, b, pad=15):
     return bx - pad <= x <= bx + bw + pad and by - pad <= y <= by + bh + pad
 
 
-def find_shots(tracks, tr, hives, Hm, fps):
+def find_shots(tracks, tr, hives, Hm, fps, hive_at=None):
     """tr: slot track table (frame, slot, x, y, seen, team, box). Returns shots DataFrame."""
     # robot field speed for still time
     g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
     tr = tr.assign(gx=g[:, 0], gy=g[:, 1]).sort_values(["slot", "frame"])
+    sm = max(5, int(fps / 2))
+    tr["gx"] = tr.groupby("slot").gx.transform(lambda v: v.rolling(sm, center=True, min_periods=1).median())
+    tr["gy"] = tr.groupby("slot").gy.transform(lambda v: v.rolling(sm, center=True, min_periods=1).median())
     w = max(5, int(fps / 2))
     tr["spd"] = tr.groupby("slot").apply(
         lambda s: np.hypot(s.gx.diff(w), s.gy.diff(w)) / (w / fps), include_groups=False).reset_index(level=0, drop=True)
@@ -100,8 +121,10 @@ def find_shots(tracks, tr, hives, Hm, fps):
         fe, xe, ye = a[-1]
         # make unless the ball is seen falling back down after its apex (and doesn't end in a hive)
         k = int(np.argmin(a[:, 2])); fell = a[k:, 2].max() - a[k, 2]
-        entered = any(in_box(x, y, h, 25) for h in hives for _, x, y in a[k:])
-        made = entered or fell < FALL_PX
+        hv = hive_at(int(a[k][0])) if callable(hive_at) else hives
+        inside = [h for h in hv if sum(1 for _, x, y in a[k:] if h[0] <= x <= h[0] + h[2] and h[1] <= y <= h[1] + h[3]) >= 2]
+        dropped_out = inside and ye > max(h[1] + h[3] for h in inside) + 60
+        made = bool(inside) and not dropped_out
         still = 0.0
         if shooter is not None and team != "?":
             s = tr[(tr.slot == shooter.slot) & (tr.frame <= f0)].sort_values("frame", ascending=False)
@@ -122,3 +145,37 @@ def stats(shots, teams):
         out.append(dict(team=t, shots=n, makes=mk, misses=n - mk, acc=(mk / n if n else None),
                         still_med_s=(float(s.still_s.median()) if n else None)))
     return pd.DataFrame(out)
+
+
+def shooting_sessions(shots, tr, Hm, fps, still_in_s=STILL_IN_S, min_still_s=0.3):
+    """Still intervals (smoothed field speed < still_in_s) that contain >= 1 shot by that robot.
+    spinup_s = still start -> first release; burst_s = first -> last release; total_s = still start -> moves again."""
+    if shots is None or not len(shots):
+        return pd.DataFrame()
+    g = cv2.perspectiveTransform(tr[["x", "y"]].to_numpy(np.float32)[None], Hm)[0]
+    t = tr.assign(gx=g[:, 0], gy=g[:, 1]).sort_values(["team", "frame"])
+    sm, w = max(5, int(fps / 2)), max(5, int(fps / 2))
+    rows = []
+    for team, d in t.groupby("team"):
+        gx = d.gx.rolling(sm, center=True, min_periods=1).median().to_numpy()
+        gy = d.gy.rolling(sm, center=True, min_periods=1).median().to_numpy()
+        spd = np.r_[np.zeros(w), np.hypot(gx[w:] - gx[:-w], gy[w:] - gy[:-w]) / (w / fps)]
+        still = spd < still_in_s
+        fr = d.frame.to_numpy()
+        ts = shots[shots.team == team]
+        i = 0
+        while i < len(still):
+            if not still[i]:
+                i += 1; continue
+            j = i
+            while j < len(still) and still[j]:
+                j += 1
+            a, b = fr[i], fr[j - 1]
+            ss = ts[(ts.f_start >= a) & (ts.f_start <= b)]
+            if len(ss) and (b - a) / fps >= min_still_s:
+                f1, f2 = ss.f_start.min(), ss.f_start.max()
+                rows.append(dict(team=team, f_still=int(a), f_move=int(b), shots=len(ss), makes=int(ss.made.sum()),
+                                 spinup_s=round((f1 - a) / fps, 2), burst_s=round((f2 - f1) / fps, 2),
+                                 total_s=round((b - a) / fps, 2)))
+            i = j
+    return pd.DataFrame(rows)
