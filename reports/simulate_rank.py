@@ -130,7 +130,7 @@ def blended_strength(al, teams, prior, resid_sd, lam_note=None):
                         prior_w=float(np.mean(np.diag(W)[has] / (np.diag(A.T @ A)[has] + np.diag(W)[has]))) if has.any() else 0)
 
 
-def main(sims=3000, seed=1):
+def main(sims=3000, seed=1, lose=None, out_name="sim_rankings.csv"):
     rng = np.random.default_rng(seed)
     off = pd.read_csv(D / "official_results.csv")
     names = pd.read_csv(D / "team_names.csv").set_index("team").name.to_dict()
@@ -191,6 +191,10 @@ def main(sims=3000, seed=1):
             a = [ix[t] for t in m[:2]]; b = [ix[t] for t in m[2:]]
             sa = c[a].sum() + rng.normal(0, resid_sd); sb = c[b].sum() + rng.normal(0, resid_sd)
             sa, sb = max(sa, 0), max(sb, 0)
+            if lose is not None and lose in m:      # what-if: this team loses all its remaining matches
+                mine_a = lose in m[:2]
+                if (sa >= sb) == mine_a:
+                    sa, sb = sb, sa
             for side, (me, opp, win) in enumerate(((a, b, sa), (b, a, sb))):
                 other = sb if side == 0 else sa
                 r = 3 if win > other else (1 if abs(win - other) < 0.5 else 0)
@@ -211,7 +215,7 @@ def main(sims=3000, seed=1):
         p_top4=(ranks <= 4).mean(0).round(3), p_top8=(ranks <= 8).mean(0).round(3),
         p_top10=(ranks <= 10).mean(0).round(3), p_top1=(ranks <= 1).mean(0).round(3)))
     out = out.sort_values("exp_rank").reset_index(drop=True)
-    out.to_csv(D / "sim_rankings.csv", index=False)
+    out.to_csv(D / out_name, index=False)
     print(f"played={len(al)//2} matches ({len(al)} alliances), resid_sd(CV)={resid_sd:.1f}, sims={sims}; prior line: cur_opr = {diag['intercept']:.1f} + {diag['slope']:.2f}*prior_opr, tau={diag['tau']:.1f}, mean prior weight={diag['prior_w']:.2f}")
     print(out.head(10)[["team", "name", "exp_rank", "p_top10", "p_top4", "exp_final_rp_avg"]].to_string(index=False))
     return out
@@ -221,5 +225,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--sims", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--lose", type=int, default=None, help="what-if: this team loses every remaining match")
     a = ap.parse_args()
-    main(a.sims, a.seed)
+    main(a.sims, a.seed, a.lose, "sim_rankings_lose.csv" if a.lose else "sim_rankings.csv")
